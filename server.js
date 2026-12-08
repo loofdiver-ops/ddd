@@ -22,11 +22,11 @@ for (const w of fs.readFileSync(path.join(DATA, 'words.txt'), 'utf8').split('\n'
 console.log(`우리말샘 사전: 일반어 ${GEN.size}, 고유명 ${PROP.size}, 방언 등 ${NON.size}`);
 const shardCache = new Map();
 function defs(w) {
-  const k = Math.floor((w.charCodeAt(0) - 0xAC00) / 64);
+  const k = Math.floor((w.charCodeAt(0) - 0xAC00) / 256);
   if (!shardCache.has(k)) {
     try { shardCache.set(k, JSON.parse(fs.readFileSync(path.join(DATA, 'd', k + '.json'), 'utf8'))); }
     catch (e) { shardCache.set(k, {}); }
-    if (shardCache.size > 40) shardCache.delete(shardCache.keys().next().value);
+    if (shardCache.size > 12) shardCache.delete(shardCache.keys().next().value);
   }
   return shardCache.get(k)[w] || [];
 }
@@ -97,7 +97,7 @@ function nextOn(r, i) {
 }
 function startGame(r) {
   const lp = lobbyPlayers(r); if (!lp.length) return;
-  r.gid++; r.pl = lp.map(m => ({ id: m.id, n: m.nick, s: 0, on: true })); r.rd = 0;
+  r.gid++; r.pl = lp.map(m => ({ id: m.id, n: m.nick, s: 0, on: true, key: m.key })); r.rd = 0;
   startRound(r, 0);
 }
 function startRound(r, first) {
@@ -164,13 +164,18 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server, maxPayload: 4096 });
 const clean = s => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁯<>]/g, '').trim();
 wss.on('connection', ws => {
-  const m = { id: nextId++, ws, nick: '', watch: false, room: null };
+  const m = { id: nextId++, ws, nick: '', watch: false, room: null, key: '' };
   ws.on('message', raw => {
     let msg; try { msg = JSON.parse(raw); } catch (e) { return; }
     if (msg.t === 'join' && !m.room) {
       m.nick = clean(msg.nick).slice(0, 8) || '손님' + m.id;
       const code = (String(msg.code || '').toLowerCase().replace(/[^a-z0-9-]/g, '') || 'class1').slice(0, 20);
-      m.room = getRoom(code); m.room.members.push(m);
+      m.room = getRoom(code);
+      m.key = String(msg.key || '').replace(/[^a-z0-9]/gi, '').slice(0, 32);
+      // 끊겼다 다시 들어온 선수는 같은 자리로 돌아온다
+      const back = m.key && m.room.pl.find(p => p.key === m.key && !m.room.members.some(x => x.id === p.id));
+      if (back) m.id = back.id;
+      m.room.members.push(m);
       ws.send(JSON.stringify({ t: 'hello', you: m.id }));
       broadcast(m.room); return;
     }
