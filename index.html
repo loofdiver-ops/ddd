@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>낱말 잇기 · 우리말샘</title>
+<meta name="theme-color" content="#e2553a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=Gowun+Dodum&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 교실 놀이, 또렷하고 경쾌하게
+   IDEA: 원고지 — 낱말이 붉은 칸에 한 글자씩 박힌다
+   PICTURE: 가운데 큰 원고지 칸에 제시 글자, 아래로 이어진 낱말 줄
+   COLOUR and TYPE: 종이 흰색, 먹색 글씨, 원고지 주홍 칸, 내 차례는 쪽빛 / Do Hyeon + Gowun Dodum
+   LAYOUT: 위 판(제시 글자·시간·입력), 아래 참가자 5칸, 옆 기록 */
+:root{color-scheme:light dark;--bg:light-dark(#fbf8f1,#16140f);--paper:light-dark(#fffdf8,#201d17);--ink:light-dark(#1d1a15,#f1ece1);--mute:light-dark(#6f685c,#a69e8f);--grid:light-dark(#e2553a,#f07a5c);--gridsoft:light-dark(#f6d3c8,#4a2a22);--blue:light-dark(#1f4fbf,#7ea2ff);--ok:light-dark(#18794e,#4cc38a);--line:light-dark(#e7e0d2,#37322a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Gowun Dodum",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.dh{font-family:"Do Hyeon",system-ui,sans-serif;font-weight:400;margin:0}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;border-radius:10px;border:1.5px solid var(--ink);background:var(--paper);padding:0 16px;cursor:pointer}
+button.pri{background:var(--grid);border-color:var(--grid);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.wrap{max-width:1160px;margin:0 auto;padding:16px max(4vw,14px) 40px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin-bottom:14px}
+header h1{font-size:clamp(30px,5vw,42px);line-height:1.05}
+header h1 b{color:var(--grid);font-weight:400}
+.st{font-size:14px;color:var(--mute);display:flex;gap:12px;flex-wrap:wrap;margin-left:auto}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mute);margin-right:5px}
+.dot.on{background:var(--ok)}
+</style>
+<div class="wrap">
+<header>
+  <h1>낱말 <b>잇기</b></h1>
+  <div class="st"><span id="conn"><span class="dot"></span>연결 준비 중</span><span id="roomlbl"></span><span id="dictlbl">우리말샘 291,413낱말</span></div>
+</header>
+
+<style>
+.board{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px}
+@media(max-width:860px){.board{grid-template-columns:minmax(0,1fr)}}
+.stage{background:var(--paper);border:1.5px solid var(--line);border-radius:18px;padding:clamp(16px,3vw,28px);position:relative;overflow:hidden}
+.stage::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;background:repeating-linear-gradient(0deg,transparent 0 47px,var(--gridsoft) 47px 48px)}
+.stage>*{position:relative}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.top .rd{font-family:"Do Hyeon";font-size:22px}
+.top .who{font-size:15px;color:var(--mute)}
+.tiles{display:flex;justify-content:center;align-items:center;gap:14px;margin:20px 0 10px;min-height:150px}
+.tile{width:clamp(96px,18vw,140px);aspect-ratio:1;border:3px solid var(--grid);background:var(--paper);display:grid;place-items:center;font-family:"Do Hyeon";font-size:clamp(60px,12vw,96px);line-height:1;box-shadow:6px 6px 0 var(--gridsoft)}
+.tile.alt{width:clamp(64px,11vw,88px);font-size:clamp(38px,7vw,58px);border-style:dashed}
+.or{font-size:15px;color:var(--mute)}
+.hint{text-align:center;color:var(--mute);font-size:15px;min-height:24px}
+.bars{display:grid;gap:8px;margin:16px 0}
+.bar{display:grid;grid-template-columns:4.5em minmax(0,1fr) 3.5em;align-items:center;gap:10px;font-size:14px}
+.bar .tr{height:12px;border-radius:6px;background:var(--line);overflow:hidden}
+.bar .fl{height:100%;width:0;background:var(--ink);border-radius:6px}
+.bar.turn .fl{background:var(--grid)}
+.bar.low .fl{background:#d32f2f}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+form.say{display:flex;gap:10px}
+form.say input{flex:1;font-size:22px;min-height:56px;padding:0 16px;border-radius:12px;border:2px solid var(--line);background:var(--bg)}
+form.say.mine input{border-color:var(--blue);box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 20%,transparent)}
+form.say button{min-height:56px;font-size:18px}
+.shake{animation:sh .35s}
+@keyframes sh{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+.msg{min-height:58px;margin-top:12px;padding:10px 14px;border-radius:12px;background:var(--bg);font-size:15px}
+.msg b{font-family:"Do Hyeon";font-weight:400;font-size:24px;margin-right:6px}
+.msg.no b{color:#d32f2f;text-decoration:line-through}
+.msg.ok b{color:var(--ok)}
+.chain{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+.chain span{padding:3px 10px;border-radius:999px;border:1.5px solid var(--line);font-size:15px;background:var(--paper)}
+.chain span.me{border-color:var(--blue)}
+</style>
+<div class="board">
+<section class="stage" id="stage">
+  <div class="top"><div class="rd" id="rd">대기실</div><div class="who" id="whoTurn"></div></div>
+  <div class="tiles" id="tiles"><div class="tile">끝</div></div>
+  <div class="hint" id="hint">같은 방 코드를 넣은 사람끼리 최대 5명이 함께해요.</div>
+  <div class="bars">
+    <div class="bar turn" id="bTurn"><span>내 시간</span><div class="tr"><div class="fl"></div></div><span>–</span></div>
+    <div class="bar" id="bRound"><span>라운드</span><div class="tr"><div class="fl"></div></div><span>–</span></div>
+  </div>
+  <form class="say" id="say" autocomplete="off"><input id="word" maxlength="20" placeholder="게임이 시작되면 여기에 낱말을 쳐요" disabled aria-label="낱말 입력"><button class="pri" id="send" disabled>내기</button></form>
+  <div class="msg" id="msg">우리말샘에 실린 명사만 받아요. 앞 낱말의 끝 글자로 시작해야 하고, 두음 법칙(력→역, 라→나)도 인정해요.</div>
+  <div class="chain" id="chain"></div>
+</section>
+
+<style>
+.side{display:grid;gap:14px;align-content:start}
+.card{background:var(--paper);border:1.5px solid var(--line);border-radius:16px;padding:16px}
+.card h2{font-size:22px;margin-bottom:8px}
+.pl{display:grid;gap:8px}
+.p{display:grid;grid-template-columns:14px minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;border:1.5px solid transparent}
+.p.cur{border-color:var(--grid);background:color-mix(in srgb,var(--grid) 8%,transparent)}
+.p.gone{opacity:.45}
+.p i{width:14px;height:14px;border-radius:4px}
+.p .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.p .nm small{color:var(--mute);margin-left:4px}
+.p .sc{font-family:"Do Hyeon";font-size:22px;font-variant-numeric:tabular-nums}
+.spec{font-size:14px;color:var(--mute);margin-top:6px}
+label.f{display:grid;gap:4px;font-size:14px;color:var(--mute);margin-bottom:10px}
+label.f input,label.f select{min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);padding:0 12px;font-size:16px;color:var(--ink)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>*{flex:1}
+.chk{display:flex;align-items:center;gap:8px;font-size:15px;margin:4px 0 12px;min-height:44px}
+.chk input{width:20px;height:20px}
+.log{display:grid;gap:6px;max-height:300px;overflow:auto;font-size:14px}
+.log div{border-bottom:1px dashed var(--line);padding-bottom:6px}
+.log b{font-family:"Do Hyeon";font-weight:400;font-size:18px}
+</style>
+<aside class="side">
+  <div class="card" id="lobby">
+    <h2>방 들어가기</h2>
+    <label class="f">내 이름 (8자까지)<input id="nick" maxlength="8"></label>
+    <label class="f">방 코드 (영문·숫자)<input id="code" maxlength="20" value="class1"></label>
+    <button class="pri" id="enter" style="width:100%">들어가기</button>
+    <div class="spec" id="lobbyNote">같은 방 코드를 넣은 친구들과 한 판에서 만나요.</div>
+  </div>
+  <div class="card" id="setCard" hidden>
+    <h2>판 설정</h2>
+    <div class="row">
+      <label class="f">라운드<select id="sR"><option>3</option><option selected>5</option><option>7</option><option>10</option></select></label>
+      <label class="f">라운드 시간<select id="sT"><option value="60">60초</option><option value="90" selected>90초</option><option value="120">120초</option><option value="180">180초</option></select></label>
+    </div>
+    <label class="chk"><input type="checkbox" id="sP">지명·인명·책 이름도 받기</label>
+    <label class="chk"><input type="checkbox" id="sD">방언·북한어·옛말도 받기</label>
+    <label class="chk"><input type="checkbox" id="watch">이번 판은 구경만 하기</label>
+    <button class="pri" id="start" style="width:100%" disabled>게임 시작</button>
+    <div class="spec" id="setNote"></div>
+  </div>
+  <div class="card"><h2>참가자 <small class="spec" id="cnt"></small></h2><div class="pl" id="pl"></div><div class="spec" id="specs"></div></div>
+  <div class="card"><h2>이어 온 낱말</h2><div class="log" id="log"><div class="spec">낱말과 우리말샘 뜻풀이가 여기에 쌓여요.</div></div></div>
+</aside>
+</div>
+
+<style>
+footer{margin-top:22px;font-size:13px;color:var(--mute);line-height:1.6}
+footer a{color:inherit}
+</style>
+<footer>낱말 판정: 국립국어원 〈우리말샘〉 명사·대명사·수사(2026년 7월 내려받기 자료, CC BY-SA 2.0 KR). 일반어 명사 291,413개를 기본으로 받고, 지명·인명·책 이름 32,021개와 방언·북한어·옛말 105,963개는 설정에서 켤 수 있어요. 붙임표(-)와 띄어쓰기 표시(^)는 붙여 쓴 꼴로 받아요. <a href="https://opendict.korean.go.kr/">opendict.korean.go.kr</a></footer>
+</div>
+
+<script src="app.js"></script>
+
+</body>
+</html>

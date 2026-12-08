@@ -1,0 +1,9 @@
+{
+  "name": "natmal-itgi",
+  "version": "1.0.0",
+  "description": "우리말샘 끝말잇기 — 최대 5명 실시간 웹앱",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "8.18.3" }
+}
