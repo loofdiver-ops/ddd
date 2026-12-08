@@ -127,9 +127,8 @@ function pick(g, n, maxLen) {
 const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
 const cho = c => { const n = c.charCodeAt(0) - 0xAC00; return n >= 0 && n < 11172 ? CHO[Math.floor(n / 588)] : c; };
 const rnd = a => a[Math.floor(Math.random() * a.length)];
-const MISSION_RATE = 0.7;
+const MISSION_RATE = 0.6;
 function genMission(r) {
-  if (Math.random() > MISSION_RATE) return null;
   const pool = [...(FIRST.get(r.syl) || []), ...(r.alt !== r.syl ? FIRST.get(r.alt) || [] : [])].filter(w => !r.used.has(w) && !filter.isBad(w) && !(r.n === 0 && hanbang(w, r.set)));
   if (!pool.length) return null;
   const len = n => pool.filter(w => w.length === n);
@@ -153,27 +152,54 @@ function genMission(r) {
 }
 // ── 기(氣)와 기술: 걸어 두고 낱말을 맞히면 발동한다 ──
 const SKILLS = {
-  combo:   { name: '연타',     cost: 60,  d: '맞히면 내 차례가 한 번 더(점수 ×1.2씩)' },
-  reverse: { name: '순서 뒤집기', cost: 40, d: '맞히면 차례 방향이 거꾸로' },
-  skip:    { name: '건너뛰기',  cost: 40,  d: '맞히면 다음 사람을 건너뜀' },
-  blast:   { name: '기 폭발',   cost: 100, d: '맞히면 1등 에너지 −60, 점수 30 빼앗기' },
+  reverse: { name: '순서 뒤집기', cost: 30,  d: '맞히면 차례 방향이 거꾸로' },
+  skip:    { name: '건너뛰기',    cost: 30,  d: '맞히면 다음 사람을 건너뜀' },
+  blast:   { name: '기 폭발',     cost: 100, d: '맞히면 1등 에너지 −60, 점수 40 빼앗기' },
 };
+// ── 카드: 낱말을 맞히면 무작위로 떨어지는 한 번짜리 공격·방어 ──
+const CARDS = {
+  bomb:   { name: '시한폭탄', d: '다음 사람 차례 시간이 절반', w: 3 },
+  freeze: { name: '꽁꽁',     d: '다음 사람이 2.5초 동안 못 쳐요', w: 3 },
+  mirror: { name: '거울',     d: '다음에 받는 공격 하나를 되돌려요', w: 2 },
+  thief:  { name: '도둑',     d: '1등 점수 40을 바로 빼앗아요', w: 2 },
+  gold:   { name: '황금 낱말', d: '이번 차례 낱말 점수 ×3', w: 2 },
+  heal:   { name: '회복약',   d: '에너지 +50', w: 2 },
+};
+const CARD_KEYS = Object.keys(CARDS);
+function drawCard() { const tot = CARD_KEYS.reduce((a, k) => a + CARDS[k].w, 0); let x = Math.random() * tot; for (const k of CARD_KEYS) { x -= CARDS[k].w; if (x < 0) return k; } return 'bomb'; }
+const STREAK = [1, 1, 1.3, 1.6, 2]; // 연속 정답 배수(내 차례 기준)
 const gainKi = (p, n) => { p.k = Math.max(0, Math.min(100, (p.k || 0) + n)); };
+// 러시 게이지: 빨리·연속·미션·긴 낱말로 모인다. 가득 차면 러시(혼자 연달아 잇기) 한 번
+const gainRush = (p, n) => { p.rg = Math.max(0, Math.min(100, (p.rg || 0) + n)); };
+const RUSH_MS = 8000, RUSH_TURN = 3000;
+const rushDmg = c => Math.min(90, 4 * c * (c + 1)); // 1:8 2:24 3:48 4:80 5+:90
+function endRush(r) {
+  const R = r.rush; r.rush = null; if (!R) return null;
+  const hits = [];
+  if (R.count > 0) r.pl.forEach((p, j) => { if (j !== R.i && p.on) hurt(r, R.i, j, { de: rushDmg(R.count), ds: 10 * R.count, steal: true }, hits); });
+  ev(r, { k: 'rush', i: R.i, count: R.count, dmg: rushDmg(R.count), hits });
+  return R;
+}
 function energy(r, i, d, out) {
   const p = r.pl[i]; p.e = Math.max(0, Math.min(100, p.e + d)); out.push({ i, de: d });
-  if (d < 0) gainKi(p, 10); // 맞으면 기가 모인다(역전의 기회)
-  if (p.e <= 0) { const pen = Math.min(p.s, 50); p.s -= pen; p.e = 50; out.push({ i, ko: pen }); }
+  if (d < 0) { gainKi(p, 15); gainRush(p, 10); } // 맞으면 기와 러시 게이지가 모인다(역전의 기회)
+  if (p.e <= 0) { const pen = Math.min(p.s, 50); p.s -= pen; p.e = 60; out.push({ i, ko: pen }); }
 }
+// 공격 하나: 상대가 거울을 들고 있으면 공격한 사람에게 되돌아간다
+function hurt(r, from, to, { de = 0, ds = 0, steal = false }, out) {
+  let t = to;
+  if (r.pl[to].mirror && to !== from) { r.pl[to].mirror = false; out.push({ i: to, mirror: true }); t = from; }
+  if (ds) { const d = Math.min(ds, r.pl[t].s); r.pl[t].s -= d; out.push({ i: t, ds: -d }); if (steal && t !== from) { r.pl[from].s += d; out.push({ i: from, ds: d }); } }
+  if (de) energy(r, t, -de, out);
+}
+const topOther = (r, i) => { let top = -1; r.pl.forEach((p, j) => { if (j !== i && p.on && (top < 0 || p.s > r.pl[top].s)) top = j; }); return top; };
 function applyMission(r, i, M) {
   const out = []; const nx = nextOn(r, i);
-  if (M.k === 'pattern') { r.pl.forEach((p, j) => { if (j !== i && p.on) energy(r, j, -50, out); }); }
-  else if (M.k === 'long') { if (nx >= 0 && nx !== i) energy(r, nx, -30, out); }
-  else if (M.k === 'contains') {
-    let top = -1; r.pl.forEach((p, j) => { if (j !== i && p.on && (top < 0 || p.s > r.pl[top].s)) top = j; });
-    if (top >= 0) { const d = Math.min(40, r.pl[top].s); r.pl[top].s -= d; out.push({ i: top, ds: -d }); }
-  } else if (M.k === 'steal') {
-    if (nx >= 0 && nx !== i) { const d = Math.min(20, r.pl[nx].s); r.pl[nx].s -= d; r.pl[i].s += d; out.push({ i: nx, ds: -d }, { i, ds: d }); }
-  } else if (M.k === 'heal') energy(r, i, 40, out);
+  if (M.k === 'pattern') { r.pl.forEach((p, j) => { if (j !== i && p.on) hurt(r, i, j, { de: 50 }, out); }); }
+  else if (M.k === 'long') { if (nx >= 0 && nx !== i) hurt(r, i, nx, { de: 30 }, out); }
+  else if (M.k === 'contains') { const top = topOther(r, i); if (top >= 0) hurt(r, i, top, { ds: 40 }, out); }
+  else if (M.k === 'steal') { if (nx >= 0 && nx !== i) hurt(r, i, nx, { ds: 25, steal: true }, out); }
+  else if (M.k === 'heal') energy(r, i, 40, out);
   else if (M.k === 'heal4') energy(r, i, 30, out);
   return { l: M.l, x: M.x, hits: out };
 }
@@ -208,8 +234,8 @@ let nextId = 1;
 function getRoom(code) {
   let r = rooms.get(code);
   if (!r) {
-    r = { code, members: [], set: { r: 5, t: 90, d: 1, p: 1 }, ph: 'lobby', pl: [], cur: 0, rd: 0, syl: '끝', alt: '끝',
-      ch: [], used: new Set(), n: 0, ev: { id: 0 }, turnEnd: 0, roundEnd: 0, phaseEnd: 0, tm: 15000, loser: 0, gid: 0, usedItem: {}, mis: null, chat: [], dir: 1, arm: null, combo: 0, turnStart: 0 };
+    r = { code, members: [], set: { r: 3, t: 45, d: 1, p: 1, a: 1 }, ph: 'lobby', pl: [], cur: 0, rd: 0, syl: '끝', alt: '끝',
+      ch: [], used: new Set(), n: 0, ev: { id: 0 }, turnEnd: 0, roundEnd: 0, phaseEnd: 0, tm: 15000, loser: 0, gid: 0, usedItem: {}, mis: null, chat: [], dir: 1, arm: null, combo: 0, rush: null, turnStart: 0, pend: {}, lockUntil: 0, golden: false, fever: false, autoAt: 0 };
     rooms.set(code, r);
   }
   return r;
@@ -221,8 +247,9 @@ function wire(r) {
   const now = Date.now();
   return {
     code: r.code, gid: r.gid, ph: r.ph, set: r.set, rd: r.rd, syl: r.syl, alt: r.alt, cur: r.cur, n: r.n, tm: r.tm, ev: r.ev,
-    pl: r.pl.map(p => ({ id: p.id, n: p.n, s: p.s, e: p.e, k: p.k, on: p.on, g: !p.uid, ...look(p.user) })),
-    dir: r.dir, armed: !!r.arm, combo: r.combo,
+    pl: r.pl.map(p => ({ id: p.id, n: p.n, s: p.s, e: p.e, k: p.k, rg: p.rg, st: p.st, cn: p.cards ? p.cards.length : 0, mi: !!p.mirror, on: p.on, g: !p.uid, ...look(p.user) })),
+    dir: r.dir, armed: !!r.arm, combo: r.combo, rush: r.rush ? { i: r.rush.i, c: r.rush.count, left: Math.max(0, r.rush.until - now) } : null, fever: r.fever, gold: r.golden, lk: Math.max(0, r.lockUntil - now), bomb: !!r.pend.bomb, frz: !!r.pend.freeze,
+    auto: r.ph === 'over' && r.autoAt ? Math.max(0, r.autoAt - now) : 0,
     mis: r.mis && r.ph === 'play' ? { l: r.mis.l, d: r.mis.d, x: r.mis.x, atk: !!r.mis.atk } : null,
     members: r.members.map(m => ({ id: m.id, n: m.nick, w: m.watch, g: !m.user, ...look(m.user) })),
     host: host(r) ? host(r).id : 0,
@@ -241,32 +268,48 @@ function nextOn(r, i) {
   for (let k = 1; k <= n; k++) { const j = ((i + k * (r.dir || 1)) % n + n) % n; if (r.pl[j].on) return j; }
   return -1;
 }
+function sendCards(r, i) {
+  const p = r.pl[i]; const m = r.members.find(x => x.id === p.id);
+  if (m && m.ws.readyState === 1) m.ws.send(JSON.stringify({ t: 'cards', gid: r.gid, list: p.cards || [] }));
+}
 function startGame(r) {
   const lp = lobbyPlayers(r); if (!lp.length) return;
-  r.gid++; r.pl = lp.map(m => ({ id: m.id, n: m.nick, s: 0, on: true, key: m.key, uid: m.user ? m.user.key : null, user: m.user, w: 0, e: 100, k: 0, potRd: 0 }));
+  r.gid++; r.autoAt = 0;
+  r.pl = lp.map(m => ({ id: m.id, n: m.nick, s: 0, on: true, key: m.key, uid: m.user ? m.user.key : null, user: m.user, w: 0, e: 100, k: 20, rg: 0, potRd: 0, st: 0, cards: [drawCard()], mirror: false }));
   r.rd = 0; r.rewarded = false;
+  r.pl.forEach((p, i) => sendCards(r, i)); // 시작하자마자 카드 한 장
   startRound(r, 0);
 }
 function startRound(r, first) {
   r.rd++; r.syl = START[Math.floor(Math.random() * START.length)]; r.alt = dueum(r.syl);
-  r.ch = []; r.used = new Set(); r.n = 0; r.dir = 1; r.arm = null; r.combo = 0;
+  r.ch = []; r.used = new Set(); r.n = 0; r.dir = 1; r.arm = null; r.combo = 0; r.rush = null; r.pend = {}; r.fever = false;
+  for (const p of r.pl) p.st = 0;
   r.cur = r.pl[first] && r.pl[first].on ? first : nextOn(r, first);
   if (r.cur < 0) { r.ph = 'lobby'; broadcast(r); return; }
   const now = Date.now();
-  r.ph = 'ready'; r.phaseEnd = now + 2600; r.roundEnd = now + 2600 + r.set.t * 1000; r.turnEnd = r.roundEnd; r.tm = 15000;
+  r.ph = 'ready'; r.phaseEnd = now + 1500; r.roundEnd = now + 1500 + r.set.t * 1000; r.turnEnd = r.roundEnd; r.tm = 10000;
   ev(r, { k: 'start', rd: r.rd, syl: r.syl }); broadcast(r);
 }
 function startTurn(r) {
   const now = Date.now();
-  const base = r.combo ? 7000 : Math.max(5000, 15000 - r.n * 600); // 연타 차례는 7초
+  let base = r.rush ? Math.min(RUSH_TURN, Math.max(800, r.rush.until - now)) : Math.max(4000, 10000 - r.n * 400); // 차례 시간은 10초에서 4초까지 빠르게 준다
+  if (r.pend.bomb) base = Math.max(2500, Math.round(base / 2));
   r.tm = Math.min(base, Math.max(0, r.roundEnd - now));
-  r.turnEnd = now + r.tm; r.turnStart = now; r.arm = null; r.usedItem = {}; r.mis = genMission(r);
+  r.turnEnd = now + r.tm; r.turnStart = now; r.arm = null; r.usedItem = {}; r.golden = false;
+  r.lockUntil = r.pend.freeze ? now + 2500 : 0;
+  if (r.pend.freeze) r.turnEnd += 2500, r.tm += 2500;
+  r.pend = {};
+  r.mis = !r.rush && ((r.fever && Math.random() < 0.6) || Math.random() < MISSION_RATE) ? genMission(r, true) : null;
 }
 function fail(r, why) {
-  const i = r.cur, pen = Math.min(r.pl[i].s, 30); r.pl[i].s -= pen;
+  if (r.rush && Date.now() < r.roundEnd) { // 러시 중 시간이 다 되면 지는 게 아니라 러시가 끝난다
+    const R = endRush(r); const nx = nextOn(r, R.i); r.cur = nx < 0 ? R.i : nx; startTurn(r); broadcast(r); return;
+  }
+  if (r.rush) endRush(r);
+  const i = r.cur, pen = Math.min(r.pl[i].s, 30); r.pl[i].s -= pen; r.pl[i].st = 0;
   r.combo = 0; r.arm = null;
   ev(r, { k: 'fail', i, why, pen, hint: pick(r, 3, 3) });
-  r.ph = 'roundEnd'; r.phaseEnd = Date.now() + 4200; r.loser = i; broadcast(r);
+  r.ph = 'roundEnd'; r.phaseEnd = Date.now() + 2500; r.loser = i; broadcast(r);
 }
 async function finish(r) {
   r.ph = 'over';
@@ -287,41 +330,62 @@ async function finish(r) {
       for (const m of r.members) if (m.user && m.user.key === u.key) { m.user = u; sendMe(m); }
     }
   }
+  r.autoAt = r.set.a ? Date.now() + 10000 : 0; // 10초 뒤 자동으로 다음 판
   ev(r, { k: 'over', rewards, solo: !counts }); broadcast(r);
 }
 function say(r, m, w, k) {
   if (r.ph !== 'play' || !r.pl[r.cur] || r.pl[r.cur].id !== m.id) return;
   if (k !== `${r.gid}.${r.rd}.${r.n}`) return;
+  if (Date.now() < r.lockUntil) return; // 꽁꽁 얼어 있는 동안은 못 친다
   w = String(w || '').trim().slice(0, 20);
   const left = r.turnEnd - Date.now(); if (left <= 0) return;
   const why = check(w, r);
   if (why) { ev(r, { k: 'no', w, i: r.cur, why, nf: why === '국립국어원 사전에 없는 낱말이에요' }); broadcast(r); return; }
-  const i = r.cur, me = r.pl[i], fast = Date.now() - r.turnStart < 3000;
-  const pts = Math.round((w.length * 10 + Math.floor(left / 1000) * 2) * (1 + 0.2 * r.combo));
+  const i = r.cur, me = r.pl[i], fast = Date.now() - r.turnStart - (r.lockUntil ? 2500 : 0) < 2500;
+  me.st = (me.st || 0) + 1;
+  const mult = (r.rush ? 1.5 : 1) * STREAK[Math.min(me.st, 4)] * (r.fever ? 2 : 1) * (r.golden ? 3 : 1) * (w.length >= 5 ? 1.5 : 1);
+  const pts = Math.round((w.length * 10 + Math.floor(left / 1000) * 3) * mult);
   me.s += pts; me.w++; r.ch.push([w, i]); r.used.add(w); r.n++;
   const regen = []; energy(r, i, 5, regen); // 낱말을 이을 때마다 에너지 +5
-  gainKi(me, 15 + (fast ? 10 : 0)); // 빨리 맞힐수록 기가 더 모인다
+  gainKi(me, 15 + (fast ? 10 : 0) + (w.length >= 5 ? 10 : 0));
+  if (!r.rush) gainRush(me, 6 + (fast ? 5 : 0) + (me.st >= 3 ? 5 : 0) + (w.length >= 5 ? 12 : 0));
   const mr = r.mis && r.mis.test(w) ? applyMission(r, i, r.mis) : null;
-  if (mr) gainKi(me, 20);
+  if (mr) { gainKi(me, 20); gainRush(me, 25); }
   r.syl = w[w.length - 1]; r.alt = dueum(r.syl);
+  // 카드가 떨어질 확률: 기본 20%, 5글자 이상 +35%, 피버 +20%, 미션 성공 +30%
+  let drop = null;
+  if ((me.cards || []).length < 3 && Math.random() < 0.2 + (w.length >= 5 ? 0.35 : 0) + (r.fever ? 0.2 : 0) + (mr ? 0.3 : 0)) { drop = drawCard(); me.cards.push(drop); sendCards(r, i); }
   // 걸어 둔 기술 발동
   let sk = null, nx;
   const arm = r.arm; r.arm = null;
   if (arm && (me.k || 0) >= SKILLS[arm].cost) {
     me.k -= SKILLS[arm].cost; sk = { k: arm, name: SKILLS[arm].name, hits: [] };
     if (arm === 'reverse') r.dir = -(r.dir || 1);
-    if (arm === 'blast') {
-      let top = -1; r.pl.forEach((p, j) => { if (j !== i && p.on && (top < 0 || p.s > r.pl[top].s)) top = j; });
-      if (top >= 0) { energy(r, top, -60, sk.hits); const d = Math.min(30, r.pl[top].s); r.pl[top].s -= d; me.s += d; sk.hits.push({ i: top, ds: -d }, { i, ds: d }); }
-    }
+    if (arm === 'blast') { const top = topOther(r, i); if (top >= 0) hurt(r, i, top, { de: 60, ds: 40, steal: true }, sk.hits); }
   }
-  if (sk && sk.k === 'combo') { r.combo++; nx = i; sk.combo = r.combo + 1; }
+  let rushNow = null;
+  if (r.rush && r.rush.i === i) { r.rush.count++; rushNow = r.rush.count; }
+  if (r.rush && Date.now() < r.rush.until) nx = i; // 러시 중에는 내 차례가 이어진다
   else {
-    r.combo = 0; nx = nextOn(r, i);
+    if (r.rush) { ev(r, { k: 'ok', w, i, pts, d: defs(w), rushN: rushNow }); endRush(r); }
+    nx = nextOn(r, i);
     if (sk && sk.k === 'skip' && nx >= 0 && nx !== i) { sk.skipped = nx; nx = nextOn(r, nx); }
   }
-  ev(r, { k: 'ok', w, i, pts, d: defs(w), mr, hb: hanbang(w, r.set), fast, sk });
+  if (!(rushNow && nx !== i)) ev(r, { k: 'ok', w, i, pts, mult: Math.round(mult * 10) / 10, st: me.st, d: defs(w), mr, hb: hanbang(w, r.set), fast, sk, drop: drop ? 1 : 0, jp: w.length >= 5, rushN: rushNow });
   r.cur = nx < 0 ? i : nx; startTurn(r); broadcast(r);
+}
+function playCard(r, m, slot) {
+  const i = r.pl.findIndex(p => p.id === m.id); if (i < 0 || r.ph !== 'play' || r.cur !== i) return;
+  const p = r.pl[i]; const card = (p.cards || [])[slot]; if (!card) return;
+  p.cards.splice(slot, 1); sendCards(r, i);
+  const hits = [];
+  if (card === 'bomb') r.pend.bomb = true;
+  else if (card === 'freeze') r.pend.freeze = true;
+  else if (card === 'mirror') p.mirror = true;
+  else if (card === 'gold') r.golden = true;
+  else if (card === 'heal') energy(r, i, 50, hits);
+  else if (card === 'thief') { const top = topOther(r, i); if (top >= 0) hurt(r, i, top, { ds: 40, steal: true }, hits); }
+  ev(r, { k: 'card', i, card, name: CARDS[card].name, hits }); broadcast(r);
 }
 async function useItem(r, m, item) {
   if (!m.user || !['hint', 'time', 'potion'].includes(item)) return;
@@ -347,13 +411,14 @@ function tick(r) {
   if (r.ph !== 'lobby' && r.ph !== 'over' && !r.pl.some(p => p.on)) { r.ph = 'lobby'; ch = true; }
   if (r.ph === 'ready' && now >= r.phaseEnd) { r.ph = 'play'; startTurn(r); ch = true; }
   else if (r.ph === 'play') {
+    if (!r.fever && r.roundEnd - now <= 15000) { r.fever = true; ev(r, { k: 'fever' }); ch = true; } // 마지막 15초는 피버 타임
     if (!r.pl[r.cur].on) { const nx = nextOn(r, r.cur); if (nx >= 0) { r.cur = nx; startTurn(r); ch = true; } }
     if (now >= r.roundEnd) return fail(r, '라운드 시간이 끝났어요');
     if (now >= r.turnEnd) return fail(r, '시간 안에 잇지 못했어요');
   } else if (r.ph === 'roundEnd' && now >= r.phaseEnd) {
     if (r.rd >= r.set.r) { r.ph = 'saving'; finish(r).catch(e => { console.error(e); r.ph = 'over'; broadcast(r); }); return; }
     return startRound(r, r.loser);
-  }
+  } else if (r.ph === 'over' && r.autoAt && now >= r.autoAt) { r.autoAt = 0; if (lobbyPlayers(r).length) return startGame(r); }
   if (ch || (r.ph !== 'saving' && now - (r.lastPub || 0) > 1000)) broadcast(r);
 }
 setInterval(() => { for (const r of rooms.values()) tick(r); }, 200);
@@ -486,6 +551,7 @@ wss.on('connection', ws => {
         if (back) { m.id = back.id; back.user = m.user; }
         m.room = room; room.members.push(m); m.watch = !!msg.watch;
         reply(m, { t: 'hello', you: m.id, code, chat: room.chat }); broadcast(room);
+        if (back) sendCards(room, room.pl.indexOf(back));
         chat(room, null, `${m.nick} 님이 들어왔어요`, { sys: true }); return;
       }
       case 'leave': { const rr = m.room; leaveRoom(m); if (rr && rr.members.length) chat(rr, null, `${m.nick} 님이 나갔어요`, { sys: true }); return reply(m, { t: 'left' }); }
@@ -516,11 +582,20 @@ wss.on('connection', ws => {
     if (msg.t === 'watch') { m.watch = !!msg.v; broadcast(r); }
     else if (msg.t === 'set' && isHost && idle && msg.set) {
       const s = msg.set;
-      r.set = { r: [3, 5, 7, 10].includes(+s.r) ? +s.r : 5, t: [60, 90, 120, 180].includes(+s.t) ? +s.t : 90, d: s.d ? 1 : 0, p: s.p ? 1 : 0 };
+      r.set = { r: [3, 5, 7].includes(+s.r) ? +s.r : 3, t: [30, 45, 60, 90].includes(+s.t) ? +s.t : 45, d: s.d ? 1 : 0, p: s.p ? 1 : 0, a: s.a ? 1 : 0 };
+      if (!r.set.a) r.autoAt = 0;
       broadcast(r);
     } else if (msg.t === 'start' && isHost && idle) startGame(r);
     else if (msg.t === 'say') say(r, m, msg.w, msg.k);
     else if (msg.t === 'use') await useItem(r, m, msg.item);
+    else if (msg.t === 'card') playCard(r, m, +msg.slot);
+    else if (msg.t === 'rush') {
+      const i = r.cur, p = r.pl[i];
+      if (r.ph !== 'play' || !p || p.id !== m.id || r.rush || (p.rg || 0) < 100) return;
+      p.rg = 0; const now = Date.now(); r.rush = { i, count: 0, until: Math.min(now + RUSH_MS, r.roundEnd) };
+      r.turnEnd = Math.min(now + RUSH_TURN, r.rush.until); r.tm = r.turnEnd - now; r.turnStart = now; r.mis = null;
+      ev(r, { k: 'rushOn', i }); broadcast(r);
+    }
     else if (msg.t === 'arm') {
       const p = r.pl[r.cur];
       if (r.ph !== 'play' || !p || p.id !== m.id) return;
