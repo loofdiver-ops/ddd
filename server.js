@@ -1,14 +1,45 @@
 'use strict';
-// 낱말 잇기 — 우리말샘 끝말잇기 서버 (방마다 최대 5명)
+// 낱말 잇기 — 우리말샘 끝말잇기 서버 (방마다 최대 5명, 계정·보상·상점·랭킹)
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
+const makeStore = require('./store');
 
 const PORT = process.env.PORT || 3000;
 const MAXP = 5;
 const PUB = path.join(__dirname, 'public');
 const DATA = path.join(__dirname, 'data');
+const store = makeStore();
+
+// 토큰 서명 열쇠: 환경 변수 SECRET, 없으면 data-store/secret 에 만들어 둔다
+let SECRET = process.env.SECRET;
+if (!SECRET) {
+  const f = path.join(__dirname, 'data-store', 'secret');
+  try { SECRET = fs.readFileSync(f, 'utf8').trim(); } catch (e) {
+    SECRET = crypto.randomBytes(32).toString('hex');
+    try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, SECRET); } catch (x) {}
+  }
+}
+
+// ── 상점 ──
+const SHOP = {
+  c0: { kind: 'color', name: '먹색 이름', price: 0, v: '' },
+  c1: { kind: 'color', name: '주홍 이름', price: 60, v: '#e2553a' },
+  c2: { kind: 'color', name: '쪽빛 이름', price: 60, v: '#1f4fbf' },
+  c3: { kind: 'color', name: '초록 이름', price: 60, v: '#18794e' },
+  c4: { kind: 'color', name: '황금 이름', price: 150, v: '#b7791f' },
+  c5: { kind: 'color', name: '보라 이름', price: 150, v: '#8e44ad' },
+  t0: { kind: 'title', name: '칭호 없음', price: 0, v: '' },
+  t1: { kind: 'title', name: '낱말 새싹', price: 40, v: '낱말 새싹' },
+  t2: { kind: 'title', name: '끝말 사냥꾼', price: 100, v: '끝말 사냥꾼' },
+  t3: { kind: 'title', name: '두음 법칙 박사', price: 150, v: '두음 법칙 박사' },
+  t4: { kind: 'title', name: '한방 장인', price: 250, v: '한방 장인' },
+  t5: { kind: 'title', name: '우리말 지킴이', price: 400, v: '우리말 지킴이' },
+  hint: { kind: 'use', name: '힌트 쪽지', price: 25, v: '내 차례에 이을 수 있는 낱말 하나를 나만 봐요' },
+  time: { kind: 'use', name: '시간 +5초', price: 20, v: '내 차례 시간을 5초 늘려요' },
+};
 
 // ── 사전 ──
 const GEN = new Set(), NON = new Set(), PROP = new Set(), FIRST = new Map();
@@ -50,15 +81,39 @@ function check(w, g) {
   if (PROP.has(w)) return '지명·인명·책 이름은 이 판에서 막혀 있어요';
   return '우리말샘 명사에 없는 낱말이에요';
 }
-function hints(g) {
+function pick(g, n, maxLen) {
   const pool = [...(FIRST.get(g.syl) || []), ...(g.alt !== g.syl ? FIRST.get(g.alt) || [] : [])];
   const out = [];
-  for (let i = 0; i < 60 && out.length < 3 && pool.length; i++) {
+  for (let i = 0; i < 80 && out.length < n && pool.length; i++) {
     const w = pool[Math.floor(Math.random() * pool.length)];
-    if (w.length <= 3 && !g.used.has(w) && !out.includes(w)) out.push(w);
+    if (w.length <= maxLen && !g.used.has(w) && !out.includes(w)) out.push(w);
   }
   return out;
 }
+
+// ── 계정 ──
+const ID_RE = /^[가-힣a-zA-Z0-9_]{2,10}$/, PIN_RE = /^\d{4,6}$/;
+const hashPin = (pin, salt) => crypto.scryptSync(pin, salt, 32).toString('hex');
+function sign(key) {
+  const exp = Date.now() + 1000 * 60 * 60 * 24 * 60; // 60일
+  const body = Buffer.from(JSON.stringify({ k: key, e: exp })).toString('base64url');
+  return body + '.' + crypto.createHmac('sha256', SECRET).update(body).digest('base64url');
+}
+function verify(tok) {
+  const [body, mac] = String(tok || '').split('.');
+  if (!body || !mac) return null;
+  const want = crypto.createHmac('sha256', SECRET).update(body).digest('base64url');
+  if (mac.length !== want.length || !crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(want))) return null;
+  try { const o = JSON.parse(Buffer.from(body, 'base64url').toString()); return o.e > Date.now() ? o.k : null; } catch (e) { return null; }
+}
+function pub(u) {
+  return { id: u.id, coins: u.coins, total: u.total, games: u.games, wins: u.wins, words: u.words, best: u.best,
+    owned: u.owned, color: u.color, title: u.title, items: u.items };
+}
+const look = u => u ? { c: (SHOP[u.color] || SHOP.c0).v, ti: (SHOP[u.title] || SHOP.t0).v } : { c: '', ti: '' };
+const failMap = new Map(); // 아이디별 틀린 횟수
+function locked(key) { const f = failMap.get(key); return f && f.n >= 8 && Date.now() - f.t < 60000; }
+function failed(key) { const f = failMap.get(key) || { n: 0, t: 0 }; if (Date.now() - f.t > 60000) f.n = 0; f.n++; f.t = Date.now(); failMap.set(key, f); }
 
 // ── 방 ──
 const rooms = new Map();
@@ -67,7 +122,7 @@ function getRoom(code) {
   let r = rooms.get(code);
   if (!r) {
     r = { code, members: [], set: { r: 5, t: 90, d: 0, p: 0 }, ph: 'lobby', pl: [], cur: 0, rd: 0, syl: '끝', alt: '끝',
-      ch: [], used: new Set(), n: 0, ev: { id: 0 }, turnEnd: 0, roundEnd: 0, phaseEnd: 0, tm: 15000, loser: 0, gid: 0 };
+      ch: [], used: new Set(), n: 0, ev: { id: 0 }, turnEnd: 0, roundEnd: 0, phaseEnd: 0, tm: 15000, loser: 0, gid: 0, usedItem: {} };
     rooms.set(code, r);
   }
   return r;
@@ -79,11 +134,12 @@ function wire(r) {
   const now = Date.now();
   return {
     code: r.code, gid: r.gid, ph: r.ph, set: r.set, rd: r.rd, syl: r.syl, alt: r.alt, cur: r.cur, n: r.n, tm: r.tm, ev: r.ev,
-    pl: r.pl.map(p => ({ id: p.id, n: p.n, s: p.s, on: p.on })),
-    members: r.members.map(m => ({ id: m.id, n: m.nick, w: m.watch })),
+    pl: r.pl.map(p => ({ id: p.id, n: p.n, s: p.s, on: p.on, g: !p.uid, ...look(p.user) })),
+    members: r.members.map(m => ({ id: m.id, n: m.nick, w: m.watch, g: !m.user, ...look(m.user) })),
     host: host(r) ? host(r).id : 0,
     ch: r.ch.slice(-14),
     tl: Math.max(0, r.turnEnd - now), rl: Math.max(0, r.roundEnd - now), pe: Math.max(0, r.phaseEnd - now),
+    ui: r.usedItem,
   };
 }
 function broadcast(r) {
@@ -97,7 +153,8 @@ function nextOn(r, i) {
 }
 function startGame(r) {
   const lp = lobbyPlayers(r); if (!lp.length) return;
-  r.gid++; r.pl = lp.map(m => ({ id: m.id, n: m.nick, s: 0, on: true, key: m.key })); r.rd = 0;
+  r.gid++; r.pl = lp.map(m => ({ id: m.id, n: m.nick, s: 0, on: true, key: m.key, uid: m.user ? m.user.key : null, user: m.user, w: 0 }));
+  r.rd = 0; r.rewarded = false;
   startRound(r, 0);
 }
 function startRound(r, first) {
@@ -112,12 +169,33 @@ function startRound(r, first) {
 function startTurn(r) {
   const now = Date.now();
   r.tm = Math.min(Math.max(5000, 15000 - r.n * 600), Math.max(0, r.roundEnd - now));
-  r.turnEnd = now + r.tm;
+  r.turnEnd = now + r.tm; r.usedItem = {};
 }
 function fail(r, why) {
   const i = r.cur, pen = Math.min(r.pl[i].s, 30); r.pl[i].s -= pen;
-  ev(r, { k: 'fail', i, why, pen, hint: hints(r) });
+  ev(r, { k: 'fail', i, why, pen, hint: pick(r, 3, 3) });
   r.ph = 'roundEnd'; r.phaseEnd = Date.now() + 4200; r.loser = i; broadcast(r);
+}
+async function finish(r) {
+  r.ph = 'over';
+  const rank = r.pl.map((p, i) => i).sort((a, b) => r.pl[b].s - r.pl[a].s);
+  const rewards = [];
+  const counts = r.pl.length >= 2; // 혼자 한 판은 보상이 없다
+  if (counts && !r.rewarded) {
+    r.rewarded = true;
+    for (let place = 0; place < rank.length; place++) {
+      const p = r.pl[rank[place]];
+      if (!p.uid) continue;
+      const u = await store.get(p.uid); if (!u) continue;
+      const coins = 5 + Math.floor(Math.max(0, p.s) / 10) + ([30, 20, 10][place] || 0);
+      u.coins += coins; u.total += Math.max(0, p.s); u.games++; u.words += p.w; u.best = Math.max(u.best, p.s);
+      if (place === 0 && p.s > 0) u.wins++;
+      await store.put(u).catch(e => console.error('저장 실패', e.message));
+      rewards.push({ i: rank[place], coins });
+      for (const m of r.members) if (m.user && m.user.key === u.key) { m.user = u; sendMe(m); }
+    }
+  }
+  ev(r, { k: 'over', rewards, solo: !counts }); broadcast(r);
 }
 function say(r, m, w, k) {
   if (r.ph !== 'play' || !r.pl[r.cur] || r.pl[r.cur].id !== m.id) return;
@@ -127,10 +205,21 @@ function say(r, m, w, k) {
   const why = check(w, r);
   if (why) { ev(r, { k: 'no', w, i: r.cur, why }); broadcast(r); return; }
   const i = r.cur, pts = w.length * 10 + Math.floor(left / 1000) * 2;
-  r.pl[i].s += pts; r.ch.push([w, i]); r.used.add(w); r.n++;
+  r.pl[i].s += pts; r.pl[i].w++; r.ch.push([w, i]); r.used.add(w); r.n++;
   r.syl = w[w.length - 1]; r.alt = dueum(r.syl);
   ev(r, { k: 'ok', w, i, pts, d: defs(w) });
   const nx = nextOn(r, i); r.cur = nx < 0 ? i : nx; startTurn(r); broadcast(r);
+}
+async function useItem(r, m, item) {
+  if (!m.user || (item !== 'hint' && item !== 'time')) return;
+  if (r.ph !== 'play' || !r.pl[r.cur] || r.pl[r.cur].id !== m.id || r.usedItem[item]) return;
+  const u = m.user; if (!(u.items[item] > 0)) return;
+  u.items[item]--; r.usedItem[item] = 1;
+  await store.put(u).catch(() => {});
+  if (item === 'time') { r.turnEnd = Math.min(r.turnEnd + 5000, r.roundEnd); r.tm += 5000; }
+  else { const w = pick(r, 1, 4)[0] || pick(r, 1, 20)[0]; m.ws.send(JSON.stringify({ t: 'hint', w: w || '' })); }
+  ev(r, { k: 'item', i: r.cur, item, name: SHOP[item].name });
+  sendMe(m); broadcast(r);
 }
 function tick(r) {
   const now = Date.now(); let ch = false;
@@ -142,14 +231,23 @@ function tick(r) {
     if (now >= r.roundEnd) return fail(r, '라운드 시간이 끝났어요');
     if (now >= r.turnEnd) return fail(r, '시간 안에 잇지 못했어요');
   } else if (r.ph === 'roundEnd' && now >= r.phaseEnd) {
-    if (r.rd >= r.set.r) { r.ph = 'over'; ev(r, { k: 'over' }); ch = true; } else return startRound(r, r.loser);
+    if (r.rd >= r.set.r) { r.ph = 'saving'; finish(r).catch(e => { console.error(e); r.ph = 'over'; broadcast(r); }); return; }
+    return startRound(r, r.loser);
   }
-  if (ch || now - (r.lastPub || 0) > 1000) broadcast(r);
+  if (ch || (r.ph !== 'saving' && now - (r.lastPub || 0) > 1000)) broadcast(r);
 }
 setInterval(() => { for (const r of rooms.values()) tick(r); }, 200);
 
+function leaveRoom(m) {
+  const r = m.room; if (!r) return;
+  r.members = r.members.filter(x => x !== m); m.room = null;
+  if (!r.members.length) rooms.delete(r.code); else broadcast(r);
+}
+function sendMe(m) { if (m.ws.readyState === 1) m.ws.send(JSON.stringify({ t: 'me', user: m.user ? pub(m.user) : null })); }
+const reply = (m, o) => { if (m.ws.readyState === 1) m.ws.send(JSON.stringify(o)); };
+
 // ── 웹 서버 ──
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p === '/') p = '/index.html';
@@ -164,22 +262,73 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server, maxPayload: 4096 });
 const clean = s => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁯<>]/g, '').trim();
 wss.on('connection', ws => {
-  const m = { id: nextId++, ws, nick: '', watch: false, room: null, key: '' };
-  ws.on('message', raw => {
+  const m = { id: nextId++, ws, nick: '', watch: false, room: null, key: '', user: null };
+  let busy = Promise.resolve();
+  ws.on('message', raw => { busy = busy.then(() => handle(raw)).catch(e => console.error(e)); });
+  async function handle(raw) {
     let msg; try { msg = JSON.parse(raw); } catch (e) { return; }
-    if (msg.t === 'join' && !m.room) {
-      m.nick = clean(msg.nick).slice(0, 8) || '손님' + m.id;
-      const code = (String(msg.code || '').toLowerCase().replace(/[^a-z0-9-]/g, '') || 'class1').slice(0, 20);
-      m.room = getRoom(code);
-      m.key = String(msg.key || '').replace(/[^a-z0-9]/gi, '').slice(0, 32);
-      // 끊겼다 다시 들어온 선수는 같은 자리로 돌아온다
-      const back = m.key && m.room.pl.find(p => p.key === m.key && !m.room.members.some(x => x.id === p.id));
-      if (back) m.id = back.id;
-      m.room.members.push(m);
-      ws.send(JSON.stringify({ t: 'hello', you: m.id }));
-      broadcast(m.room); return;
+    const r = m.room;
+    switch (msg.t) {
+      case 'signup': case 'login': {
+        if (m.room) return;
+        const id = clean(msg.id), pin = String(msg.pin || ''), key = id.toLowerCase();
+        if (!ID_RE.test(id)) return reply(m, { t: 'authErr', why: '아이디는 한글·영문·숫자 2~10자예요' });
+        if (!PIN_RE.test(pin)) return reply(m, { t: 'authErr', why: '비밀번호는 숫자 4~6자리예요' });
+        if (locked(key)) return reply(m, { t: 'authErr', why: '여러 번 틀려서 1분 동안 잠겼어요' });
+        let u = await store.get(key);
+        if (msg.t === 'signup') {
+          if (u) return reply(m, { t: 'authErr', why: '이미 있는 아이디예요. 다른 아이디를 골라요' });
+          const salt = crypto.randomBytes(16).toString('hex');
+          u = { key, id, salt, hash: hashPin(pin, salt), coins: 50, total: 0, games: 0, wins: 0, words: 0, best: 0,
+            owned: ['c0', 't0'], color: 'c0', title: 't0', items: { hint: 1, time: 1 }, created: Date.now() };
+          await store.put(u);
+        } else {
+          if (!u || u.hash !== hashPin(pin, u.salt)) { failed(key); return reply(m, { t: 'authErr', why: '아이디나 비밀번호가 맞지 않아요' }); }
+        }
+        m.user = u; return reply(m, { t: 'auth', token: sign(key), user: pub(u) });
+      }
+      case 'resume': {
+        const key = verify(msg.token); const u = key && await store.get(key);
+        if (!u) return reply(m, { t: 'authErr', why: '', silent: true });
+        m.user = u; return reply(m, { t: 'auth', token: msg.token, user: pub(u) });
+      }
+      case 'logout': if (!m.room) { m.user = null; sendMe(m); } return;
+      case 'buy': {
+        const it = SHOP[msg.item]; const u = m.user; if (!it || !u) return;
+        if (it.kind !== 'use' && u.owned.includes(msg.item)) return reply(m, { t: 'shopMsg', why: '이미 가지고 있어요' });
+        if (u.coins < it.price) return reply(m, { t: 'shopMsg', why: '코인이 모자라요' });
+        if (it.kind === 'use' && (u.items[msg.item] || 0) >= 9) return reply(m, { t: 'shopMsg', why: '9개까지만 가질 수 있어요' });
+        u.coins -= it.price;
+        if (it.kind === 'use') u.items[msg.item] = (u.items[msg.item] || 0) + 1; else u.owned.push(msg.item);
+        await store.put(u); reply(m, { t: 'shopMsg', why: `${it.name}을(를) 샀어요`, ok: true }); sendMe(m);
+        if (r) broadcast(r); return;
+      }
+      case 'equip': {
+        const it = SHOP[msg.item]; const u = m.user;
+        if (!it || !u || it.kind === 'use' || !u.owned.includes(msg.item)) return;
+        u[it.kind] = msg.item; await store.put(u); sendMe(m); if (r) broadcast(r); return;
+      }
+      case 'rank': {
+        const by = ['total', 'wins', 'best', 'words'].includes(msg.by) ? msg.by : 'total';
+        const list = (await store.top(by, 30)).filter(u => u.games > 0).map(u => ({ id: u.id, v: u[by], games: u.games, ...look(u) }));
+        return reply(m, { t: 'rank', by, list });
+      }
+      case 'join': {
+        if (m.room) return;
+        m.nick = m.user ? m.user.id : (clean(msg.nick).slice(0, 8) || '손님' + m.id);
+        const code = (String(msg.code || '').toLowerCase().replace(/[^a-z0-9-]/g, '') || 'class1').slice(0, 20);
+        const room = getRoom(code);
+        m.key = String(msg.key || '').replace(/[^a-z0-9]/gi, '').slice(0, 32);
+        // 끊겼다 다시 들어온 선수는 같은 자리로 돌아온다
+        const back = m.key && room.pl.find(p => p.key === m.key && !room.members.some(x => x.id === p.id));
+        if (back) { m.id = back.id; back.user = m.user; }
+        m.room = room; room.members.push(m); m.watch = !!msg.watch;
+        reply(m, { t: 'hello', you: m.id, code }); broadcast(room); return;
+      }
+      case 'leave': leaveRoom(m); return reply(m, { t: 'left' });
+      case 'ping': return;
     }
-    const r = m.room; if (!r) return;
+    if (!r) return;
     const isHost = host(r) === m, idle = r.ph === 'lobby' || r.ph === 'over';
     if (msg.t === 'watch') { m.watch = !!msg.v; broadcast(r); }
     else if (msg.t === 'set' && isHost && idle && msg.set) {
@@ -188,16 +337,15 @@ wss.on('connection', ws => {
       broadcast(r);
     } else if (msg.t === 'start' && isHost && idle) startGame(r);
     else if (msg.t === 'say') say(r, m, msg.w, msg.k);
-  });
-  ws.on('close', () => {
-    const r = m.room; if (!r) return;
-    r.members = r.members.filter(x => x !== m);
-    if (!r.members.length) rooms.delete(r.code); else broadcast(r);
-  });
+    else if (msg.t === 'use') await useItem(r, m, msg.item);
+  }
+  ws.on('close', () => leaveRoom(m));
 });
-server.listen(PORT, () => {
-  console.log(`낱말 잇기 서버가 켜졌어요: http://localhost:${PORT}`);
-  const nets = require('os').networkInterfaces();
-  for (const list of Object.values(nets)) for (const a of list || [])
-    if (a.family === 'IPv4' && !a.internal) console.log(`  같은 와이파이의 학생들은 → http://${a.address}:${PORT}`);
-});
+store.init().then(async () => {
+  console.log(`계정 저장소: ${store.kind}, 계정 ${await store.count()}개`);
+  server.listen(PORT, () => {
+    console.log(`낱말 잇기 서버가 켜졌어요: http://localhost:${PORT}`);
+    for (const list of Object.values(require('os').networkInterfaces())) for (const a of list || [])
+      if (a.family === 'IPv4' && !a.internal) console.log(`  같은 와이파이의 학생들은 → http://${a.address}:${PORT}`);
+  });
+}).catch(e => { console.error('계정 저장소에 연결하지 못했어요:', e.message); process.exit(1); });

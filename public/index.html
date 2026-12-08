@@ -27,6 +27,7 @@ button{min-height:44px;border-radius:10px;border:1.5px solid var(--ink);backgrou
 button.pri{background:var(--grid);border-color:var(--grid);color:#fff}
 button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+[hidden]{display:none!important}
 .wrap{max-width:1160px;margin:0 auto;padding:16px max(4vw,14px) 40px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -39,11 +40,15 @@ header h1 b{color:var(--grid);font-weight:400}
 .st{font-size:14px;color:var(--mute);display:flex;gap:12px;flex-wrap:wrap;margin-left:auto}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mute);margin-right:5px}
 .dot.on{background:var(--ok)}
+.acct{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.acct .coin{font-family:"Do Hyeon";font-size:20px;padding:0 12px;border-radius:999px;background:color-mix(in srgb,#b7791f 16%,transparent);color:light-dark(#7a4f0d,#f0c46a);min-height:36px;display:inline-flex;align-items:center;white-space:nowrap}
+.acct button{min-height:40px}
 </style>
 <div class="wrap">
 <header>
   <h1>낱말 <b>잇기</b></h1>
   <div class="st"><span id="conn"><span class="dot"></span>연결 준비 중</span><span id="roomlbl"></span><span id="dictlbl">우리말샘 291,413낱말</span></div>
+  <div class="acct"><span class="coin" id="coin" hidden></span><button id="openShop">상점</button><button id="openRank">랭킹</button></div>
 </header>
 
 <style>
@@ -80,6 +85,11 @@ form.say button{min-height:56px;font-size:18px}
 .chain{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
 .chain span{padding:3px 10px;border-radius:999px;border:1.5px solid var(--line);font-size:15px;background:var(--paper)}
 .chain span.me{border-color:var(--blue)}
+.items{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.items button{min-height:40px;font-size:15px}
+.items b{font-family:"Do Hyeon";font-weight:400;margin-left:4px}
+#hintOut{margin:0;font-size:16px}
+#hintOut b{color:var(--blue);font-size:22px}
 </style>
 <div class="board">
 <section class="stage" id="stage">
@@ -91,6 +101,7 @@ form.say button{min-height:56px;font-size:18px}
     <div class="bar" id="bRound"><span>라운드</span><div class="tr"><div class="fl"></div></div><span>–</span></div>
   </div>
   <form class="say" id="say" autocomplete="off"><input id="word" maxlength="20" placeholder="게임이 시작되면 여기에 낱말을 쳐요" disabled aria-label="낱말 입력"><button class="pri" id="send" disabled>내기</button></form>
+  <div class="items" id="items" hidden><button type="button" id="useHint">힌트 쪽지 <b id="nHint">0</b></button><button type="button" id="useTime">시간 +5초 <b id="nTime">0</b></button><span class="spec" id="hintOut"></span></div>
   <div class="msg" id="msg">우리말샘에 실린 명사만 받아요. 앞 낱말의 끝 글자로 시작해야 하고, 두음 법칙(력→역, 라→나)도 인정해요.</div>
   <div class="chain" id="chain"></div>
 </section>
@@ -117,13 +128,31 @@ label.f input,label.f select{min-height:44px;border-radius:10px;border:1.5px sol
 .log{display:grid;gap:6px;max-height:300px;overflow:auto;font-size:14px}
 .log div{border-bottom:1px dashed var(--line);padding-bottom:6px}
 .log b{font-family:"Do Hyeon";font-weight:400;font-size:18px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0;text-align:center}
+.stats div{background:var(--bg);border-radius:10px;padding:6px 4px;font-size:13px;color:var(--mute)}
+.stats b{display:block;font-family:"Do Hyeon";font-weight:400;font-size:22px;color:var(--ink)}
+button.link{border:0;background:none;padding:0 4px;text-decoration:underline;color:var(--mute);min-height:44px}
+details.guest{margin-top:10px;font-size:15px}
+details.guest summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--mute)}
+.ti{display:block;font-size:12px;color:var(--mute);line-height:1.2}
 </style>
 <aside class="side">
   <div class="card" id="lobby">
-    <h2>방 들어가기</h2>
-    <label class="f">내 이름 (8자까지)<input id="nick" maxlength="8"></label>
-    <label class="f">방 코드 (영문·숫자)<input id="code" maxlength="20" value="class1"></label>
-    <button class="pri" id="enter" style="width:100%">들어가기</button>
+    <div id="authBox">
+      <h2>로그인</h2>
+      <label class="f">아이디 (한글·영문·숫자 2~10자)<input id="uid" maxlength="10" autocomplete="username"></label>
+      <label class="f">비밀번호 (숫자 4~6자리)<input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></label>
+      <div class="row"><button class="pri" id="login">로그인</button><button id="signup">새로 만들기</button></div>
+      <div class="spec" id="authMsg">실명 대신 별명으로 만들어요. 아이디·비밀번호와 게임 기록만 저장해요.</div>
+      <details class="guest"><summary>손님으로 하기 (코인·랭킹 없음)</summary><label class="f">이름 (8자까지)<input id="nick" maxlength="8"></label></details>
+    </div>
+    <div id="meBox" hidden>
+      <h2 id="meName"></h2>
+      <div class="stats" id="meStats"></div>
+      <button id="logout" class="link">로그아웃</button>
+    </div>
+    <label class="f" style="margin-top:12px">방 코드 (영문·숫자)<input id="code" maxlength="20" value="class1"></label>
+    <button class="pri" id="enter" style="width:100%">방 들어가기</button>
     <div class="spec" id="lobbyNote">같은 방 코드를 넣은 친구들과 한 판에서 만나요.</div>
   </div>
   <div class="card" id="setCard" hidden>
@@ -137,12 +166,45 @@ label.f input,label.f select{min-height:44px;border-radius:10px;border:1.5px sol
     <label class="chk"><input type="checkbox" id="watch">이번 판은 구경만 하기</label>
     <button class="pri" id="start" style="width:100%" disabled>게임 시작</button>
     <div class="spec" id="setNote"></div>
+    <button id="leave" style="width:100%;margin-top:10px">방 나가기</button>
   </div>
   <div class="card"><h2>참가자 <small class="spec" id="cnt"></small></h2><div class="pl" id="pl"></div><div class="spec" id="specs"></div></div>
   <div class="card"><h2>이어 온 낱말</h2><div class="log" id="log"><div class="spec">낱말과 우리말샘 뜻풀이가 여기에 쌓여요.</div></div></div>
 </aside>
 </div>
 
+<style>
+dialog{border:1.5px solid var(--line);border-radius:18px;background:var(--paper);color:var(--ink);padding:0;width:min(560px,94vw);max-height:86vh}
+dialog::backdrop{background:rgb(0 0 0 / .4)}
+.dh2{display:flex;justify-content:space-between;align-items:center;padding:16px 18px 8px}
+.dh2 h2{font-size:28px}
+.dbody{padding:0 18px 18px;overflow:auto;max-height:calc(86vh - 70px)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.tabs button{min-height:38px;font-size:15px}
+.tabs button.on{background:var(--ink);color:var(--paper)}
+.goods{display:grid;gap:8px}
+.good{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px}
+.good .nm{font-family:"Do Hyeon";font-size:20px}
+.good small{display:block;color:var(--mute);font-size:13px}
+.good button{min-width:92px}
+.good.eq{border-color:var(--blue)}
+.rk{width:100%;border-collapse:collapse;font-size:15px}
+.rk td,.rk th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left}
+.rk td.n,.rk th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rk tr.me td{background:color-mix(in srgb,var(--blue) 10%,transparent)}
+.rk .pos{font-family:"Do Hyeon";font-size:20px;width:2.4em}
+#shopMsg{min-height:22px}
+</style>
+<dialog id="shop"><div class="dh2"><h2>상점</h2><button data-close>닫기</button></div><div class="dbody">
+  <div class="spec" id="shopCoins" style="margin:0 0 10px"></div>
+  <div class="tabs" id="shopTabs"><button data-k="use" class="on">아이템</button><button data-k="color">이름 색</button><button data-k="title">칭호</button></div>
+  <div class="goods" id="goods"></div><div class="spec" id="shopMsg"></div>
+  <div class="spec">코인은 다른 친구와 함께한 판(2명 이상)이 끝날 때 받아요: 참가 5 + 점수의 1/10 + 1·2·3등 30·20·10.</div>
+</div></dialog>
+<dialog id="rank"><div class="dh2"><h2>랭킹</h2><button data-close>닫기</button></div><div class="dbody">
+  <div class="tabs" id="rankTabs"><button data-k="total" class="on">누적 점수</button><button data-k="wins">1등 횟수</button><button data-k="best">한 판 최고</button><button data-k="words">이은 낱말</button></div>
+  <table class="rk"><thead><tr><th>순위</th><th>아이디</th><th class="n" id="rkHead">점수</th><th class="n">판</th></tr></thead><tbody id="rkBody"></tbody></table>
+</div></dialog>
 <style>
 footer{margin-top:22px;font-size:13px;color:var(--mute);line-height:1.6}
 footer a{color:inherit}

@@ -6,3 +6,8 @@ services:
     buildCommand: npm install
     startCommand: npm start
     healthCheckPath: /
+    envVars:
+      - key: SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
