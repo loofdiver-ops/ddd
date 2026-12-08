@@ -8,6 +8,8 @@ class FileStore {
     this.file = path.join(dir, 'users.json');
     fs.mkdirSync(dir, { recursive: true });
     try { this.users = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (e) { this.users = {}; }
+    this.metaFile = path.join(dir, 'meta.json');
+    try { this.meta = JSON.parse(fs.readFileSync(this.metaFile, 'utf8')); } catch (e) { this.meta = {}; }
     this.timer = null;
     this.kind = '파일(' + this.file + ')';
   }
@@ -18,6 +20,11 @@ class FileStore {
     return Object.values(this.users).sort((a, b) => (b[field] || 0) - (a[field] || 0)).slice(0, n);
   }
   async count() { return Object.keys(this.users).length; }
+  async getMeta(k) { return this.meta[k] ?? null; }
+  async putMeta(k, v) {
+    this.meta[k] = v; const tmp = this.metaFile + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(this.meta)); fs.renameSync(tmp, this.metaFile);
+  }
   flush() {
     if (this.timer) return;
     this.timer = setTimeout(() => {
@@ -41,6 +48,7 @@ class PgStore {
   }
   async init() {
     await this.pool.query('CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, data JSONB NOT NULL)');
+    await this.pool.query('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v JSONB NOT NULL)');
   }
   async get(id) {
     if (this.cache.has(id)) return this.cache.get(id);
@@ -59,6 +67,8 @@ class PgStore {
     return r.rows.map(x => this.cache.get(x.data.key) || x.data);
   }
   async count() { const r = await this.pool.query('SELECT COUNT(*)::int AS n FROM users'); return r.rows[0].n; }
+  async getMeta(k) { const r = await this.pool.query('SELECT v FROM meta WHERE k = $1', [k]); return r.rows[0] ? r.rows[0].v : null; }
+  async putMeta(k, v) { await this.pool.query('INSERT INTO meta (k, v) VALUES ($1, $2) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v', [k, JSON.stringify(v)]); }
 }
 
 module.exports = function makeStore() {

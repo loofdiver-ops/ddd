@@ -47,8 +47,8 @@ header h1 b{color:var(--grid);font-weight:400}
 <div class="wrap">
 <header>
   <h1>낱말 <b>잇기</b></h1>
-  <div class="st"><span id="conn"><span class="dot"></span>연결 준비 중</span><span id="roomlbl"></span><span id="dictlbl">우리말샘 291,413낱말</span></div>
-  <div class="acct"><span class="coin" id="coin" hidden></span><button id="openShop">상점</button><button id="openRank">랭킹</button></div>
+  <div class="st"><span id="conn"><span class="dot"></span>연결 준비 중</span><span id="roomlbl"></span><span id="dictlbl">국립국어원 사전 430,745낱말</span></div>
+  <div class="acct"><span class="coin" id="coin" hidden></span><button id="openShop">상점</button><button id="openRank">랭킹</button><button id="openAdmin" title="선생님 관리">관리</button></div>
 </header>
 
 <style>
@@ -105,7 +105,8 @@ form.say button{min-height:56px;font-size:18px}
 </style>
 <div class="board">
 <section class="stage" id="stage">
-  <div class="top"><div class="rd" id="rd">대기실</div><div class="who" id="whoTurn"></div></div>
+  <div class="top"><div class="rd" id="rd">대기실</div><div class="who"><span id="dirLbl"></span> <span id="whoTurn"></span></div></div>
+  <div class="burst" id="burst" aria-live="polite"></div>
   <div class="tiles" id="tiles"><div class="tile">끝</div></div>
   <div class="hint" id="hint">같은 방 코드를 넣은 사람끼리 최대 5명이 함께해요.</div>
   <div class="mission" id="mission" hidden><span class="mt" id="misTag">미션</span><span class="ml" id="misL"></span><span class="md" id="misD"></span><span class="mx" id="misX"></span></div>
@@ -115,7 +116,8 @@ form.say button{min-height:56px;font-size:18px}
   </div>
   <form class="say" id="say" autocomplete="off"><input id="word" maxlength="20" placeholder="게임이 시작되면 여기에 낱말을 쳐요" disabled aria-label="낱말 입력"><button class="pri" id="send" disabled>내기</button></form>
   <div class="items" id="items" hidden><button type="button" id="useHint">힌트 쪽지 <b id="nHint">0</b></button><button type="button" id="useTime">시간 +5초 <b id="nTime">0</b></button><button type="button" id="usePot">에너지 물약 <b id="nPot">0</b></button><span class="spec" id="hintOut"></span></div>
-  <div class="msg" id="msg">우리말샘에 실린 명사만 받아요. 앞 낱말의 끝 글자로 시작해야 하고, 두음 법칙(력→역, 라→나)도 인정해요. 틀렸으면 스페이스 바를 눌러 한 번에 지워요.</div>
+  <div class="skills" id="skills" hidden><span class="kilbl">기 <b id="myKi">0</b></span><button type="button" data-s="combo"><kbd>1</kbd>연타<small>60</small></button><button type="button" data-s="reverse"><kbd>2</kbd>순서 뒤집기<small>40</small></button><button type="button" data-s="skip"><kbd>3</kbd>건너뛰기<small>40</small></button><button type="button" data-s="blast"><kbd>4</kbd>기 폭발<small>100</small></button></div>
+  <div class="msg" id="msg">국립국어원 사전에 실린 명사를 받아요. 앞 낱말의 끝 글자로 시작해야 하고, 두음 법칙(력→역, 라→나)도 인정해요. 틀렸으면 스페이스 바를 눌러 한 번에 지워요. 라운드 첫 차례에는 한방단어를 쓸 수 없어요.</div>
   <div class="chain" id="chain"></div>
 </section>
 
@@ -134,6 +136,10 @@ form.say button{min-height:56px;font-size:18px}
 .p .en{grid-column:2/4;height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:-2px}
 .p .en i{display:block;height:100%;width:100%;border-radius:4px;background:var(--ok);transition:width .4s}
 .p .en i.mid{background:#d9a21b}.p .en i.low{background:#d32f2f}
+.p .ki{grid-column:2/4;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+.p .ki i{display:block;height:100%;background:var(--blue);transition:width .4s}
+.p .ki.max i{background:linear-gradient(90deg,var(--blue),#8e44ad,var(--blue));background-size:200% 100%;animation:kimax 1.2s linear infinite}
+@keyframes kimax{to{background-position:-200% 0}}
 .p.hurt{animation:hurt .5s}
 @keyframes hurt{30%{background:color-mix(in srgb,#d32f2f 22%,transparent)}}
 .spec{font-size:14px;color:var(--mute);margin-top:6px}
@@ -179,8 +185,8 @@ details.guest summary{cursor:pointer;min-height:44px;display:flex;align-items:ce
       <label class="f">라운드<select id="sR"><option>3</option><option selected>5</option><option>7</option><option>10</option></select></label>
       <label class="f">라운드 시간<select id="sT"><option value="60">60초</option><option value="90" selected>90초</option><option value="120">120초</option><option value="180">180초</option></select></label>
     </div>
-    <label class="chk"><input type="checkbox" id="sP">지명·인명·책 이름도 받기</label>
-    <label class="chk"><input type="checkbox" id="sD">방언·북한어·옛말도 받기</label>
+    <label class="chk"><input type="checkbox" id="sP" checked>지명·인명·책 이름도 받기</label>
+    <label class="chk"><input type="checkbox" id="sD" checked>방언·북한어·옛말도 받기</label>
     <label class="chk"><input type="checkbox" id="watch">이번 판은 구경만 하기</label>
     <button class="pri" id="start" style="width:100%" disabled>게임 시작</button>
     <div class="spec" id="setNote"></div>
@@ -227,12 +233,50 @@ dialog::backdrop{background:rgb(0 0 0 / .4)}
 .rk tr.me td{background:color-mix(in srgb,var(--blue) 10%,transparent)}
 .rk .pos{font-family:"Do Hyeon";font-size:20px;width:2.4em}
 #shopMsg{min-height:22px}
+.skills{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.skills .kilbl{font-size:14px;color:var(--mute);margin-right:2px}
+.skills .kilbl b{font-family:"Do Hyeon";font-weight:400;font-size:20px;color:var(--blue)}
+.skills button{min-height:40px;font-size:15px;border-color:var(--blue);color:var(--blue);display:inline-flex;align-items:center;gap:6px}
+.skills button small{font-size:12px;opacity:.75}
+.skills kbd{font:12px/1 system-ui;border:1px solid currentColor;border-radius:4px;padding:2px 4px}
+.skills button.on{background:var(--blue);color:#fff;box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 25%,transparent);animation:pulse 1s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 8px color-mix(in srgb,var(--blue) 10%,transparent)}}
+.burst{position:absolute;left:0;right:0;top:34%;text-align:center;pointer-events:none;font-family:"Do Hyeon";font-size:clamp(44px,9vw,84px);line-height:1;color:var(--grid);opacity:0;z-index:2;text-shadow:3px 3px 0 var(--paper),-3px -3px 0 var(--paper),3px -3px 0 var(--paper),-3px 3px 0 var(--paper)}
+.burst.go{animation:burst 1.1s ease-out}
+.burst.blue{color:var(--blue)}
+@keyframes burst{0%{opacity:0;transform:scale(.5)}15%{opacity:1;transform:scale(1.12)}30%{transform:scale(1)}80%{opacity:1}100%{opacity:0;transform:translateY(-20px)}}
+#dirLbl{font-family:"Do Hyeon";font-size:16px;color:var(--blue)}
+.msg .sk{display:block;font-size:15px;margin-top:4px}.msg .sk em{font-style:normal;font-family:"Do Hyeon";font-size:18px;color:var(--blue)}
+.msg .hb{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:var(--ink);color:var(--paper);font-size:13px;vertical-align:middle}
+.msg .sug{min-height:36px;margin-left:8px;font-size:14px}
 </style>
 <dialog id="shop"><div class="dh2"><h2>상점</h2><button data-close>닫기</button></div><div class="dbody">
   <div class="spec" id="shopCoins" style="margin:0 0 10px"></div>
   <div class="tabs" id="shopTabs"><button data-k="use" class="on">아이템</button><button data-k="color">이름 색</button><button data-k="title">칭호</button></div>
   <div class="goods" id="goods"></div><div class="spec" id="shopMsg"></div>
   <div class="spec">코인은 다른 친구와 함께한 판(2명 이상)이 끝날 때 받아요: 참가 5 + 점수의 1/10 + 1·2·3등 30·20·10.</div>
+</div></dialog>
+<dialog id="admin"><div class="dh2"><h2>선생님 관리</h2><button data-close>닫기</button></div><div class="dbody">
+  <div id="admLogin">
+    <label class="f">관리자 비밀번호<input id="admKey" type="password" autocomplete="off"></label>
+    <button class="pri" id="admGo">열기</button>
+    <div class="spec">서버를 켠 창(또는 Render의 ADMIN_KEY 값)에 나온 비밀번호예요.</div>
+  </div>
+  <div id="admBody" hidden>
+    <div class="tabs" id="admTabs"><button data-k="words" class="on">낱말 더하기</button><button data-k="req">추가 요청 <b id="reqN"></b></button><button data-k="pin">비밀번호 바꾸기</button></div>
+    <div data-p="words">
+      <div class="row"><label class="f">낱말<input id="admW" maxlength="12"></label><label class="f" style="flex:2">뜻 (선택)<input id="admD" maxlength="80"></label></div>
+      <button class="pri" id="admAdd">사전에 더하기</button>
+      <div class="spec">우리말샘에 없는 낱말을 더하면 모든 방에서 바로 받아요. 이미 있는 낱말은 더할 필요가 없어요.</div>
+      <div class="goods" id="admList" style="margin-top:12px"></div>
+    </div>
+    <div data-p="req" hidden><div class="goods" id="admReq"></div></div>
+    <div data-p="pin" hidden>
+      <div class="row"><label class="f">학생 아이디<input id="admId" maxlength="10"></label><label class="f">새 비밀번호 (숫자 4~6)<input id="admPin" inputmode="numeric" maxlength="6"></label></div>
+      <button class="pri" id="admPinGo">비밀번호 바꾸기</button>
+    </div>
+    <div class="spec" id="admNote" style="min-height:22px;margin-top:10px"></div>
+  </div>
 </div></dialog>
 <dialog id="rank"><div class="dh2"><h2>랭킹</h2><button data-close>닫기</button></div><div class="dbody">
   <div class="tabs" id="rankTabs"><button data-k="total" class="on">누적 점수</button><button data-k="wins">1등 횟수</button><button data-k="best">한 판 최고</button><button data-k="words">이은 낱말</button></div>
@@ -242,7 +286,7 @@ dialog::backdrop{background:rgb(0 0 0 / .4)}
 footer{margin-top:22px;font-size:13px;color:var(--mute);line-height:1.6}
 footer a{color:inherit}
 </style>
-<footer>낱말 판정: 국립국어원 〈우리말샘〉 명사·대명사·수사(2026년 7월 내려받기 자료, CC BY-SA 2.0 KR). 일반어 명사 291,413개를 기본으로 받고, 지명·인명·책 이름 32,021개와 방언·북한어·옛말 105,963개는 설정에서 켤 수 있어요. 붙임표(-)와 띄어쓰기 표시(^)는 붙여 쓴 꼴로 받아요. <a href="https://opendict.korean.go.kr/">opendict.korean.go.kr</a></footer>
+<footer>낱말 판정: 국립국어원 〈우리말샘〉·〈표준국어대사전〉·〈한국어기초사전〉의 명사·대명사·수사를 합친 430,745낱말(2026년 6~7월 내려받기 자료, CC BY-SA 2.0 KR). 일반어 292,963개, 지명·인명·책 이름 31,826개, 방언·북한어·옛말 105,956개이고, 처음에는 모두 받도록 켜 두었어요(방장이 판 설정에서 끌 수 있어요). 선생님이 더한 낱말도 받아요. 붙임표(-)와 띄어쓰기 표시(^)는 붙여 쓴 꼴로 받아요. <a href="https://opendict.korean.go.kr/">우리말샘</a> · <a href="https://stdict.korean.go.kr/">표준국어대사전</a> · <a href="https://krdict.korean.go.kr/">한국어기초사전</a></footer>
 </div>
 
 <script src="app.js"></script>

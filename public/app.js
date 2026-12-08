@@ -46,9 +46,26 @@ function on(m){
   else if(m.t==='left'){inRoom=false;wire=null;me=0;seenEv=-1;showRoomUI();resetBoard();setChat(false);$('clog').innerHTML='<div class="c sys">방에 들어가면 친구들과 이야기할 수 있어요.</div>'}
   else if(m.t==='shopMsg'){$('shopMsg').textContent=m.why;$('shopMsg').style.color=m.ok?'var(--ok)':'#d32f2f'}
   else if(m.t==='rank')renderRank(m);
+  else if(m.t==='admin')renderAdmin(m);
+  else if(m.t==='armed'){armed=m.skill;renderSkills()}
+  else if(m.t==='suggested'){const b=$('sugBtn');if(b){b.disabled=true;b.textContent=m.ok?'요청했어요':m.why}}
   else if(m.t==='hint'){$('hintOut').innerHTML=m.w?`힌트: <b>${esc(m.w)}</b>`:'힌트로 줄 낱말을 찾지 못했어요'}
 }
 connect();
+
+// ── 기술 ──
+const SK={combo:60,reverse:40,skip:40,blast:100},SKN=['combo','reverse','skip','blast'];let armed=null;
+function renderSkills(){
+  const w=inRoom?wire:null,mi=myIdx(w),p=w&&mi>=0?w.pl[mi]:null,myTurn=!!(p&&w.ph==='play'&&w.cur===mi);
+  $('skills').hidden=!(p&&w.ph!=='lobby'&&w.ph!=='over');if(!p)return;
+  if(!myTurn)armed=null;
+  $('myKi').textContent=p.k||0;
+  for(const b of $('skills').querySelectorAll('button')){const s=b.dataset.s;b.disabled=!myTurn||(p.k||0)<SK[s];b.classList.toggle('on',armed===s)}
+}
+function arm(s){const w=wire,mi=myIdx(w);if(!w||w.ph!=='play'||w.cur!==mi)return;const p=w.pl[mi];if(armed!==s&&(p.k||0)<SK[s])return;send({t:'arm',skill:armed===s?null:s})}
+$('skills').onclick=e=>{const b=e.target.closest('button[data-s]');if(b){arm(b.dataset.s);$('word').focus()}};
+$('word').addEventListener('keydown',e=>{if(/^[1-4]$/.test(e.key)&&!e.isComposing){e.preventDefault();arm(SKN[+e.key-1])}});
+function burst(text,blue){const b=$('burst');b.textContent=text;b.classList.toggle('blue',!!blue);b.classList.remove('go');void b.offsetWidth;b.classList.add('go')}
 
 // ── 채팅 ──
 function setChat(on){$('ctext').disabled=!on;$('csend').disabled=!on}
@@ -101,7 +118,7 @@ function showRoomUI(){
 function resetBoard(){
   $('rd').textContent='대기실';$('whoTurn').textContent='';$('tiles').innerHTML='<div class="tile">끝</div><div class="tile">말</div>';
   $('hint').textContent='방 코드를 넣고 들어가요.';$('chain').innerHTML='';$('pl').innerHTML='<div class="spec">방에 들어가면 함께할 친구가 보여요.</div>';
-  $('specs').textContent='';$('cnt').textContent='';$('msg').className='msg';$('msg').textContent='우리말샘에 실린 명사만 받아요. 앞 낱말의 끝 글자로 시작해야 하고, 두음 법칙(력→역, 라→나)도 인정해요.';
+  $('specs').textContent='';$('cnt').textContent='';$('msg').className='msg';$('msg').textContent='국립국어원 사전에 실린 명사를 받아요. 앞 낱말의 끝 글자로 시작해야 하고, 두음 법칙(력→역, 라→나)도 인정해요.';
   $('word').disabled=true;$('send').disabled=true;$('items').hidden=true;$('mission').hidden=true;document.title='낱말 잇기 · 우리말샘';paintTimers();
 }
 $('watch').onchange=()=>send({t:'watch',v:$('watch').checked});
@@ -144,9 +161,9 @@ function refresh(){
   $('start').textContent=w.ph==='over'?'한 판 더':'게임 시작';
   $('setNote').textContent=isHost?(idle?'방장이에요. 모두 들어오면 시작을 눌러요.':'판이 진행 중이에요.'):'방장이 판을 열면 시작해요.';
   const inGame=w.ph!=='lobby';
-  const rows=inGame?w.pl.map((p,i)=>({nm:p.n,c:p.c,ti:p.ti,g:p.g,s:p.s,e:p.e,hurt:prevE[p.id]!=null&&p.e<prevE[p.id],me:p.id===me,cur:w.ph==='play'&&i===w.cur,gone:!p.on,sc:COLORS[i%5],host:p.id===w.host}))
+  const rows=inGame?w.pl.map((p,i)=>({nm:p.n,c:p.c,ti:p.ti,g:p.g,s:p.s,e:p.e,k:p.k,hurt:prevE[p.id]!=null&&p.e<prevE[p.id],me:p.id===me,cur:w.ph==='play'&&i===w.cur,gone:!p.on,sc:COLORS[i%5],host:p.id===w.host}))
     :lobbyPlayers(w).map((m,i)=>({nm:m.n,c:m.c,ti:m.ti,g:m.g,s:'',me:m.id===me,cur:false,gone:false,sc:COLORS[i%5],host:m.id===w.host}));
-  $('pl').innerHTML=rows.length?rows.map(r=>`<div class="p${r.cur?' cur':''}${r.gone?' gone':''}${r.hurt?' hurt':''}"><i style="background:${r.sc}"></i><span class="nm">${nameHtml(r.nm,r.c,r.ti,r.g,(r.me?' 나':'')+(r.host?' 방장':'')+(r.gone?' 나감':''))}</span><span class="sc">${r.s}</span>${r.e!=null&&w.ph!=='over'?`<span class="en" title="에너지 ${r.e}"><i class="${r.e<=30?'low':r.e<=60?'mid':''}" style="width:${Math.max(0,Math.min(100,+r.e||0))}%"></i></span>`:''}</div>`).join(''):'<div class="spec">아직 아무도 없어요.</div>';
+  $('pl').innerHTML=rows.length?rows.map(r=>`<div class="p${r.cur?' cur':''}${r.gone?' gone':''}${r.hurt?' hurt':''}"><i style="background:${r.sc}"></i><span class="nm">${nameHtml(r.nm,r.c,r.ti,r.g,(r.me?' 나':'')+(r.host?' 방장':'')+(r.gone?' 나감':''))}</span><span class="sc">${r.s}</span>${r.e!=null&&w.ph!=='over'?`<span class="en" title="에너지 ${r.e}"><i class="${r.e<=30?'low':r.e<=60?'mid':''}" style="width:${Math.max(0,Math.min(100,+r.e||0))}%"></i></span><span class="ki${r.k>=100?' max':''}" title="기 ${r.k}"><i style="width:${Math.max(0,Math.min(100,+r.k||0))}%"></i></span>`:''}</div>`).join(''):'<div class="spec">아직 아무도 없어요.</div>';
   if(inGame)for(const p of w.pl)prevE[p.id]=p.e;
   const ids=new Set(inGame?w.pl.map(p=>p.id):lobbyPlayers(w).map(m=>m.id));
   const sp=w.members.filter(m=>!ids.has(m.id));
@@ -157,7 +174,7 @@ function refresh(){
   else{
     $('rd').textContent=w.ph==='over'||w.ph==='saving'?'판 끝':`${w.rd} / ${w.set.r} 라운드`;
     const cp=w.pl[w.cur];
-    $('whoTurn').textContent=w.ph==='play'?(w.cur===mi?'내 차례!':`${cp?cp.n:''}의 차례`):w.ph==='ready'?'곧 시작해요':'';
+    $('whoTurn').textContent=w.ph==='play'?(w.cur===mi?'내 차례!':`${cp?cp.n:''}의 차례`)+(w.combo?` (${w.combo+1}연타)`:'')+(w.armed&&w.cur!==mi?' · 기술 장전!':''):w.ph==='ready'?'곧 시작해요':'';
     if(w.ph==='over'){const rk=[...w.pl].sort((a,b)=>b.s-a.s);tiles.innerHTML=`<div class="tile" style="font-size:clamp(34px,7vw,56px)">${esc(rk[0].n.slice(0,3))}</div>`;$('hint').textContent=rk.slice(0,3).map((p,i)=>`${i+1}등 ${p.n} (${p.s}점)`).join(' · ')}
     else if(w.ph!=='saving'){tiles.innerHTML=`<div class="tile">${esc(w.syl)}</div>`+(w.alt!==w.syl?`<span class="or">또는</span><div class="tile alt">${esc(w.alt)}</div>`:'');$('hint').textContent=w.ph==='ready'?`${w.rd}라운드 첫 글자예요. 준비!`:(w.alt!==w.syl?'두음 법칙으로 둘 다 받아요.':`‘${w.syl}’(으)로 시작하는 낱말을 이어요.`)}
   }
@@ -166,28 +183,38 @@ function refresh(){
   const myTurn=w.ph==='play'&&mi>=0&&w.cur===mi,inp=$('word');
   inp.disabled=!myTurn;$('send').disabled=!myTurn;$('say').classList.toggle('mine',myTurn);
   inp.placeholder=myTurn?`‘${w.syl}’${w.alt!==w.syl?`/‘${w.alt}’`:''}(으)로 시작하는 낱말`:(inGame&&w.ph!=='over'&&mi<0?'이번 판은 구경 중이에요':'내 차례를 기다려요');
-  const tk=`${w.gid}.${w.rd}.${w.n}.${w.cur}`;if(tk!==lastTurnKey){$('hintOut').textContent='';if(myTurn){inp.focus();document.title='▶ 내 차례! · 낱말 잇기'}}if(!myTurn)document.title='낱말 잇기 · 우리말샘';lastTurnKey=tk;
+  const tk=`${w.gid}.${w.rd}.${w.n}.${w.cur}`;if(tk!==lastTurnKey){$('hintOut').textContent='';armed=null;if(myTurn){inp.focus();document.title='▶ 내 차례! · 낱말 잇기'}}if(!myTurn)document.title='낱말 잇기 · 우리말샘';lastTurnKey=tk;
   $('chain').innerHTML=inGame?w.ch.map(([x,i])=>`<span class="${w.pl[i]&&w.pl[i].id===me?'me':''}" style="border-left:5px solid ${COLORS[i%5]}">${esc(x)}</span>`).join(''):'';
   if(w.ev&&w.ev.id&&w.ev.id!==seenEv){const first=seenEv===-1;seenEv=w.ev.id;if(!first||w.ev.k!=='ok')showEv(w,w.ev)}
-  renderItems();paintTimers();
+  $('dirLbl').textContent=inGame&&w.dir===-1&&w.ph==='play'?'↺ 거꾸로':'';
+  renderItems();renderSkills();paintTimers();
 }
 const LOG=[];
 function showEv(w,e){
   const m=$('msg'),who=w.pl[e.i]?w.pl[e.i].n:'';
   if(e.k==='start'){m.className='msg';m.innerHTML=`<b>${e.rd}라운드</b>첫 글자는 ‘${esc(e.syl)}’`;if(e.rd===1){LOG.length=0;renderLog()}}
-  else if(e.k==='no'){m.className='msg no';m.innerHTML=`<b>${esc(e.w)}</b>${esc(who)} — ${esc(e.why)}`;if(w.pl[e.i]&&w.pl[e.i].id===me){$('word').value=e.w;shake($('word'))}}
+  else if(e.k==='no'){const mine=w.pl[e.i]&&w.pl[e.i].id===me;m.className='msg no';m.innerHTML=`<b>${esc(e.w)}</b>${esc(who)} — ${esc(e.why)}`+(mine&&e.nf?'<button class="sug" id="sugBtn" type="button">선생님께 추가 요청</button>':'');if(mine){$('word').value=e.w;shake($('word'))}
+    const sb=$('sugBtn');if(sb)sb.onclick=()=>{sb.disabled=true;send({t:'suggest',w:e.w})}}
   else if(e.k==='fail'){m.className='msg no';m.innerHTML=`<b>${esc(who)}</b>${esc(e.why)} (−${e.pen}점)`+(e.hint&&e.hint.length?`<br>이런 낱말이 있었어요: ${e.hint.map(esc).join(', ')}`:'')}
   else if(e.k==='item'){m.className='msg';m.innerHTML=`<b>${esc(who)}</b>${esc(e.name)}을(를) 썼어요`}
   else if(e.k==='over'){m.className='msg ok';
     const mine=(e.rewards||[]).find(r=>w.pl[r.i]&&w.pl[r.i].id===me);
     m.innerHTML='<b>판 끝!</b>'+(e.solo?'혼자 한 판이라 코인은 없어요.':mine?`코인 ${mine.coins}개를 받았어요!`:(myIdx(w)>=0&&!user?'로그인하면 코인과 랭킹 기록을 받을 수 있어요.':'점수를 확인해요.'))+' 방장이 ‘한 판 더’를 누를 수 있어요.'}
-  else if(e.k==='ok'){const d=Array.isArray(e.d)?e.d:[];m.className='msg ok';m.innerHTML=`<b>${esc(e.w)}</b>${esc(who)} +${e.pts}점 <span class="spec">${d[0]?'— '+esc(d[0]):''}</span>`+missionText(w,e.mr);
+  else if(e.k==='ok'){const d=Array.isArray(e.d)?e.d:[];m.className='msg ok';m.innerHTML=`<b>${esc(e.w)}</b>${esc(who)} +${e.pts}점${e.fast?'<span class="hb">번개</span>':''}${e.hb?'<span class="hb">한방!</span>':''} <span class="spec">${d[0]?'— '+esc(d[0]):''}</span>`+missionText(w,e.mr)+skillText(w,e.sk);
+    const ko=[...(e.mr?e.mr.hits:[]),...(e.sk?e.sk.hits:[])].some(h=>h.ko!=null);
+    if(e.sk)burst(e.sk.k==='combo'?`${e.sk.combo}연타!`:e.sk.k==='reverse'?'순서 뒤집기!':e.sk.k==='skip'?'건너뛰기!':'기 폭발!',true);
+    else if(ko)burst('쓰러짐!');else if(e.mr&&e.mr.hits.some(h=>(h.de||h.ds||0)<0))burst('공격 성공!');else if(e.hb)burst('한방!');
     LOG.unshift({w:e.w,who,d,c:COLORS[e.i%5]});if(LOG.length>40)LOG.pop();renderLog()}
 }
 function missionText(w,mr){
   if(!mr)return'';const nm=i=>esc(w.pl[i]?w.pl[i].n:'');
   const parts=mr.hits.map(h=>h.ko!=null?`${nm(h.i)} 에너지가 바닥나 쓰러졌어요! 점수 −${h.ko}`:h.de!=null?`${nm(h.i)} 에너지 ${h.de>0?'+':'−'}${Math.abs(h.de)}`:`${nm(h.i)} 점수 ${h.ds>=0?'+':'−'}${Math.abs(h.ds)}`);
   return `<span class="hit"><em>미션 성공! ${esc(mr.l)}</em> ${parts.join(' · ')||'맞힐 사람이 없었어요'}</span>`;
+}
+function skillText(w,sk){
+  if(!sk)return'';const nm=i=>esc(w.pl[i]?w.pl[i].n:'');
+  let t=sk.k==='combo'?`한 번 더! 다음 낱말은 점수 ×${(1+0.2*(sk.combo-1)).toFixed(1)}`:sk.k==='reverse'?'이제 차례가 거꾸로 돌아요':sk.k==='skip'?`${nm(sk.skipped)} 차례를 건너뛰어요`:sk.hits.map(h=>h.ko!=null?`${nm(h.i)} 쓰러짐! 점수 −${h.ko}`:h.de!=null?`${nm(h.i)} 에너지 −${Math.abs(h.de)}`:`${nm(h.i)} 점수 ${h.ds>=0?'+':'−'}${Math.abs(h.ds)}`).join(' · ')||'맞힐 사람이 없었어요';
+  return `<span class="sk"><em>${esc(sk.name)}!</em> ${t}</span>`;
 }
 function renderLog(){$('log').innerHTML=LOG.length?LOG.map(x=>`<div><b style="color:${x.c}">${esc(x.w)}</b> <span class="spec">${esc(x.who)}</span><br>${x.d.map(esc).join('<br>')||'<span class="spec">뜻풀이 없음</span>'}</div>`).join(''):'<div class="spec">낱말과 우리말샘 뜻풀이가 여기에 쌓여요.</div>'}
 function shake(f){f.classList.remove('shake');void f.offsetWidth;f.classList.add('shake')}
@@ -208,6 +235,28 @@ function renderShop(){
 $('goods').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.buy)send({t:'buy',item:b.dataset.buy});if(b.dataset.eq)send({t:'equip',item:b.dataset.eq})};
 $('shopTabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;shopKind=b.dataset.k;for(const x of $('shopTabs').children)x.classList.toggle('on',x===b);renderShop()};
 $('openShop').onclick=()=>{$('shopMsg').textContent='';renderShop();$('shop').showModal()};
+// ── 선생님 관리 ──
+let admKey='';try{admKey=sessionStorage.getItem('nt-adm')||''}catch(e){}
+const adm=o=>send({t:'admin',key:admKey,...o});
+$('openAdmin').onclick=()=>{$('admNote').textContent='';if(admKey)adm({op:'list'});$('admin').showModal()};
+$('admGo').onclick=()=>{admKey=$('admKey').value.trim();adm({op:'list'})};
+$('admKey').addEventListener('keydown',e=>{if(e.key==='Enter')$('admGo').click()});
+function renderAdmin(m){
+  if(!m.ok){$('admLogin').hidden=false;$('admBody').hidden=true;$('admNote').textContent='';admKey='';try{sessionStorage.removeItem('nt-adm')}catch(e){}
+    const n=document.createElement('div');n.className='spec';n.style.color='#d32f2f';n.textContent=m.why;$('admLogin').querySelector('.spec').replaceWith(n);return}
+  try{sessionStorage.setItem('nt-adm',admKey)}catch(e){}
+  $('admLogin').hidden=true;$('admBody').hidden=false;$('admNote').textContent=m.note||'';
+  $('reqN').textContent=m.requests.length?`(${m.requests.length})`:'';
+  $('admList').innerHTML=m.words.length?m.words.map(x=>`<div class="good"><div><span class="nm">${esc(x.w)}</span><small>${esc(x.d||'뜻풀이 없음')}</small></div><button data-rm="${esc(x.w)}">빼기</button></div>`).join(''):'<div class="spec">아직 더한 낱말이 없어요.</div>';
+  $('admReq').innerHTML=m.requests.length?m.requests.map(x=>`<div class="good"><div><span class="nm">${esc(x.w)}</span><small>${esc(x.by)} · ${new Date(x.at).toLocaleString('ko-KR')}</small></div><div class="row" style="flex:none"><button data-ap="${esc(x.w)}" class="pri">더하기</button><button data-rj="${esc(x.w)}">지우기</button></div></div>`).join(''):'<div class="spec">들어온 요청이 없어요. 학생이 사전에 없는 낱말을 내면 ‘선생님께 추가 요청’을 누를 수 있어요.</div>';
+}
+$('admAdd').onclick=()=>{const w=$('admW').value.trim();if(!w)return;adm({op:'add',w,d:$('admD').value.trim()});$('admW').value='';$('admD').value=''};
+$('admW').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)$('admAdd').click()});
+$('admList').onclick=e=>{const b=e.target.closest('button[data-rm]');if(b)adm({op:'remove',w:b.dataset.rm})};
+$('admReq').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.ap)adm({op:'approve',w:b.dataset.ap});if(b.dataset.rj)adm({op:'reject',w:b.dataset.rj})};
+$('admPinGo').onclick=()=>{adm({op:'pin',id:$('admId').value.trim(),pin:$('admPin').value.trim()});$('admPin').value=''};
+$('admTabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;for(const x of $('admTabs').children)x.classList.toggle('on',x===b);for(const p of document.querySelectorAll('#admBody [data-p]'))p.hidden=p.dataset.p!==b.dataset.k};
+
 // ── 랭킹 ──
 let rankBy='total';const RH={total:'누적 점수',wins:'1등',best:'최고 점수',words:'낱말'};
 function renderRank(m){
