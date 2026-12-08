@@ -6,6 +6,7 @@ const MAXP=5,SYL=/^[가-힣]{2,}$/;
 const SHOP=[
   {k:'hint',kind:'use',name:'힌트 쪽지',price:25,d:'내 차례에 이을 수 있는 낱말 하나를 나만 봐요'},
   {k:'time',kind:'use',name:'시간 +5초',price:20,d:'내 차례 시간을 5초 늘려요 (차례마다 한 번)'},
+  {k:'potion',kind:'use',name:'에너지 물약',price:30,d:'판 중에 에너지를 40 채워요 (라운드마다 한 번)'},
   {k:'c0',kind:'color',name:'먹색 이름',price:0,v:''},{k:'c1',kind:'color',name:'주홍 이름',price:60,v:'#e2553a'},
   {k:'c2',kind:'color',name:'쪽빛 이름',price:60,v:'#1f4fbf'},{k:'c3',kind:'color',name:'초록 이름',price:60,v:'#18794e'},
   {k:'c4',kind:'color',name:'황금 이름',price:150,v:'#b7791f'},{k:'c5',kind:'color',name:'보라 이름',price:150,v:'#8e44ad'},
@@ -36,17 +37,29 @@ function connect(){
   ws.onclose=()=>{connState(false,'끊김 — 다시 잇는 중');setTimeout(connect,Math.min(8000,1000*2**retry++))};
 }
 function on(m){
-  if(m.t==='hello'){me=m.you;inRoom=true;showRoomUI()}
+  if(m.t==='hello'){me=m.you;inRoom=true;showRoomUI();$('clog').innerHTML='';for(const c of m.chat||[])addChat(c);setChat(true)}
+  else if(m.t==='chat')addChat(m);
   else if(m.t==='state'){wire=m.g;recvAt=Date.now();refresh()}
   else if(m.t==='auth'){token=m.token;store('nt-token',token);user=m.user;renderMe();$('authMsg').textContent=''}
   else if(m.t==='authErr'){if(m.silent){token='';store('nt-token','');renderMe();return}$('authMsg').textContent=m.why;$('authMsg').style.color='#d32f2f';shake($('pin'))}
   else if(m.t==='me'){user=m.user;renderMe();if(!user){token='';store('nt-token','')}}
-  else if(m.t==='left'){inRoom=false;wire=null;me=0;seenEv=-1;showRoomUI();resetBoard()}
+  else if(m.t==='left'){inRoom=false;wire=null;me=0;seenEv=-1;showRoomUI();resetBoard();setChat(false);$('clog').innerHTML='<div class="c sys">방에 들어가면 친구들과 이야기할 수 있어요.</div>'}
   else if(m.t==='shopMsg'){$('shopMsg').textContent=m.why;$('shopMsg').style.color=m.ok?'var(--ok)':'#d32f2f'}
   else if(m.t==='rank')renderRank(m);
   else if(m.t==='hint'){$('hintOut').innerHTML=m.w?`힌트: <b>${esc(m.w)}</b>`:'힌트로 줄 낱말을 찾지 못했어요'}
 }
 connect();
+
+// ── 채팅 ──
+function setChat(on){$('ctext').disabled=!on;$('csend').disabled=!on}
+function addChat(c){
+  const box=$('clog'),near=box.scrollHeight-box.scrollTop-box.clientHeight<60,d=document.createElement('div');
+  if(c.sys){d.className='c sys'+(c.own?' own':'');d.textContent=c.text}
+  else{d.className='c'+(c.id===me?' mine':'');const b=document.createElement('b');b.textContent=c.from+(c.g?'(손님)':'');if(okColor(c.c)&&c.id!==me)b.style.color=c.c;d.append(b,document.createTextNode(c.text))}
+  box.append(d);while(box.children.length>80)box.firstChild.remove();if(near||c.id===me)box.scrollTop=box.scrollHeight;
+}
+$('csay').addEventListener('submit',e=>{e.preventDefault();const go=()=>{const t=$('ctext').value.trim();if(!t)return;send({t:'chat',text:t});$('ctext').value=''};if(chatComposing)setTimeout(go,30);else go()});
+let chatComposing=false;$('ctext').addEventListener('compositionstart',()=>chatComposing=true);$('ctext').addEventListener('compositionend',()=>chatComposing=false);
 
 // ── 계정 ──
 function auth(kind){
@@ -89,7 +102,7 @@ function resetBoard(){
   $('rd').textContent='대기실';$('whoTurn').textContent='';$('tiles').innerHTML='<div class="tile">끝</div><div class="tile">말</div>';
   $('hint').textContent='방 코드를 넣고 들어가요.';$('chain').innerHTML='';$('pl').innerHTML='<div class="spec">방에 들어가면 함께할 친구가 보여요.</div>';
   $('specs').textContent='';$('cnt').textContent='';$('msg').className='msg';$('msg').textContent='우리말샘에 실린 명사만 받아요. 앞 낱말의 끝 글자로 시작해야 하고, 두음 법칙(력→역, 라→나)도 인정해요.';
-  $('word').disabled=true;$('send').disabled=true;$('items').hidden=true;document.title='낱말 잇기 · 우리말샘';paintTimers();
+  $('word').disabled=true;$('send').disabled=true;$('items').hidden=true;$('mission').hidden=true;document.title='낱말 잇기 · 우리말샘';paintTimers();
 }
 $('watch').onchange=()=>send({t:'watch',v:$('watch').checked});
 const sendSet=()=>send({t:'set',set:{r:+$('sR').value,t:+$('sT').value,d:$('sD').checked,p:$('sP').checked}});
@@ -113,12 +126,16 @@ function renderItems(){
   const w=inRoom?wire:null,mi=myIdx(w),myTurn=!!(w&&w.ph==='play'&&mi>=0&&w.cur===mi);
   $('items').hidden=!(user&&w&&mi>=0&&w.ph!=='lobby'&&w.ph!=='over');
   if(!user)return;
-  $('nHint').textContent=user.items.hint||0;$('nTime').textContent=user.items.time||0;
+  $('nHint').textContent=user.items.hint||0;$('nTime').textContent=user.items.time||0;$('nPot').textContent=user.items.potion||0;
+  const myP=w&&mi>=0?w.pl[mi]:null;
+  $('usePot').disabled=!myP||!(w.ph==='play'||w.ph==='ready')||!(user.items.potion>0)||myP.e>=100||potRd===`${w.gid}.${w.rd}`;
   const ui=(w&&w.ui)||{};
   $('useHint').disabled=!myTurn||!(user.items.hint>0)||!!ui.hint;$('useTime').disabled=!myTurn||!(user.items.time>0)||!!ui.time;
 }
+let potRd='';
+$('usePot').onclick=()=>{const w=wire;if(w)potRd=`${w.gid}.${w.rd}`;send({t:'use',item:'potion'});renderItems()};
 $('useHint').onclick=()=>send({t:'use',item:'hint'});$('useTime').onclick=()=>send({t:'use',item:'time'});
-let lastTurnKey='';
+let lastTurnKey='';const prevE={};
 function refresh(){
   const w=wire;if(!w||!inRoom)return;const mi=myIdx(w),isHost=w.host===me,idle=w.ph==='lobby'||w.ph==='over';
   for(const id of['sR','sT','sD','sP'])$(id).disabled=!isHost||!idle;
@@ -127,9 +144,10 @@ function refresh(){
   $('start').textContent=w.ph==='over'?'한 판 더':'게임 시작';
   $('setNote').textContent=isHost?(idle?'방장이에요. 모두 들어오면 시작을 눌러요.':'판이 진행 중이에요.'):'방장이 판을 열면 시작해요.';
   const inGame=w.ph!=='lobby';
-  const rows=inGame?w.pl.map((p,i)=>({nm:p.n,c:p.c,ti:p.ti,g:p.g,s:p.s,me:p.id===me,cur:w.ph==='play'&&i===w.cur,gone:!p.on,sc:COLORS[i%5],host:p.id===w.host}))
+  const rows=inGame?w.pl.map((p,i)=>({nm:p.n,c:p.c,ti:p.ti,g:p.g,s:p.s,e:p.e,hurt:prevE[p.id]!=null&&p.e<prevE[p.id],me:p.id===me,cur:w.ph==='play'&&i===w.cur,gone:!p.on,sc:COLORS[i%5],host:p.id===w.host}))
     :lobbyPlayers(w).map((m,i)=>({nm:m.n,c:m.c,ti:m.ti,g:m.g,s:'',me:m.id===me,cur:false,gone:false,sc:COLORS[i%5],host:m.id===w.host}));
-  $('pl').innerHTML=rows.length?rows.map(r=>`<div class="p${r.cur?' cur':''}${r.gone?' gone':''}"><i style="background:${r.sc}"></i><span class="nm">${nameHtml(r.nm,r.c,r.ti,r.g,(r.me?' 나':'')+(r.host?' 방장':'')+(r.gone?' 나감':''))}</span><span class="sc">${r.s}</span></div>`).join(''):'<div class="spec">아직 아무도 없어요.</div>';
+  $('pl').innerHTML=rows.length?rows.map(r=>`<div class="p${r.cur?' cur':''}${r.gone?' gone':''}${r.hurt?' hurt':''}"><i style="background:${r.sc}"></i><span class="nm">${nameHtml(r.nm,r.c,r.ti,r.g,(r.me?' 나':'')+(r.host?' 방장':'')+(r.gone?' 나감':''))}</span><span class="sc">${r.s}</span>${r.e!=null&&w.ph!=='over'?`<span class="en" title="에너지 ${r.e}"><i class="${r.e<=30?'low':r.e<=60?'mid':''}" style="width:${Math.max(0,Math.min(100,+r.e||0))}%"></i></span>`:''}</div>`).join(''):'<div class="spec">아직 아무도 없어요.</div>';
+  if(inGame)for(const p of w.pl)prevE[p.id]=p.e;
   const ids=new Set(inGame?w.pl.map(p=>p.id):lobbyPlayers(w).map(m=>m.id));
   const sp=w.members.filter(m=>!ids.has(m.id));
   $('specs').textContent=sp.length?'구경: '+sp.map(m=>m.n).join(', '):'';
@@ -143,6 +161,8 @@ function refresh(){
     if(w.ph==='over'){const rk=[...w.pl].sort((a,b)=>b.s-a.s);tiles.innerHTML=`<div class="tile" style="font-size:clamp(34px,7vw,56px)">${esc(rk[0].n.slice(0,3))}</div>`;$('hint').textContent=rk.slice(0,3).map((p,i)=>`${i+1}등 ${p.n} (${p.s}점)`).join(' · ')}
     else if(w.ph!=='saving'){tiles.innerHTML=`<div class="tile">${esc(w.syl)}</div>`+(w.alt!==w.syl?`<span class="or">또는</span><div class="tile alt">${esc(w.alt)}</div>`:'');$('hint').textContent=w.ph==='ready'?`${w.rd}라운드 첫 글자예요. 준비!`:(w.alt!==w.syl?'두음 법칙으로 둘 다 받아요.':`‘${w.syl}’(으)로 시작하는 낱말을 이어요.`)}
   }
+  const ms=$('mission');ms.hidden=!w.mis;
+  if(w.mis){const own=w.cur===mi;ms.classList.toggle('heal',!w.mis.atk);$('misTag').textContent=(own?'내 ':(w.pl[w.cur]?w.pl[w.cur].n+'의 ':''))+(w.mis.atk?'공격 미션':'회복 미션');$('misL').textContent=w.mis.l;$('misD').textContent=w.mis.d;$('misX').textContent='→ '+w.mis.x}
   const myTurn=w.ph==='play'&&mi>=0&&w.cur===mi,inp=$('word');
   inp.disabled=!myTurn;$('send').disabled=!myTurn;$('say').classList.toggle('mine',myTurn);
   inp.placeholder=myTurn?`‘${w.syl}’${w.alt!==w.syl?`/‘${w.alt}’`:''}(으)로 시작하는 낱말`:(inGame&&w.ph!=='over'&&mi<0?'이번 판은 구경 중이에요':'내 차례를 기다려요');
@@ -161,8 +181,13 @@ function showEv(w,e){
   else if(e.k==='over'){m.className='msg ok';
     const mine=(e.rewards||[]).find(r=>w.pl[r.i]&&w.pl[r.i].id===me);
     m.innerHTML='<b>판 끝!</b>'+(e.solo?'혼자 한 판이라 코인은 없어요.':mine?`코인 ${mine.coins}개를 받았어요!`:(myIdx(w)>=0&&!user?'로그인하면 코인과 랭킹 기록을 받을 수 있어요.':'점수를 확인해요.'))+' 방장이 ‘한 판 더’를 누를 수 있어요.'}
-  else if(e.k==='ok'){const d=Array.isArray(e.d)?e.d:[];m.className='msg ok';m.innerHTML=`<b>${esc(e.w)}</b>${esc(who)} +${e.pts}점 <span class="spec">${d[0]?'— '+esc(d[0]):''}</span>`;
+  else if(e.k==='ok'){const d=Array.isArray(e.d)?e.d:[];m.className='msg ok';m.innerHTML=`<b>${esc(e.w)}</b>${esc(who)} +${e.pts}점 <span class="spec">${d[0]?'— '+esc(d[0]):''}</span>`+missionText(w,e.mr);
     LOG.unshift({w:e.w,who,d,c:COLORS[e.i%5]});if(LOG.length>40)LOG.pop();renderLog()}
+}
+function missionText(w,mr){
+  if(!mr)return'';const nm=i=>esc(w.pl[i]?w.pl[i].n:'');
+  const parts=mr.hits.map(h=>h.ko!=null?`${nm(h.i)} 에너지가 바닥나 쓰러졌어요! 점수 −${h.ko}`:h.de!=null?`${nm(h.i)} 에너지 ${h.de>0?'+':'−'}${Math.abs(h.de)}`:`${nm(h.i)} 점수 ${h.ds>=0?'+':'−'}${Math.abs(h.ds)}`);
+  return `<span class="hit"><em>미션 성공! ${esc(mr.l)}</em> ${parts.join(' · ')||'맞힐 사람이 없었어요'}</span>`;
 }
 function renderLog(){$('log').innerHTML=LOG.length?LOG.map(x=>`<div><b style="color:${x.c}">${esc(x.w)}</b> <span class="spec">${esc(x.who)}</span><br>${x.d.map(esc).join('<br>')||'<span class="spec">뜻풀이 없음</span>'}</div>`).join(''):'<div class="spec">낱말과 우리말샘 뜻풀이가 여기에 쌓여요.</div>'}
 function shake(f){f.classList.remove('shake');void f.offsetWidth;f.classList.add('shake')}
@@ -194,6 +219,8 @@ $('openRank').onclick=()=>{$('rkBody').innerHTML='<tr><td colspan="4" class="spe
 for(const d of document.querySelectorAll('dialog'))d.addEventListener('click',e=>{if(e.target===d||e.target.hasAttribute('data-close'))d.close()});
 
 // ── 낱말 내기 ──
+// 오타가 나면 스페이스 바 한 번으로 입력칸을 비운다(낱말에는 띄어쓰기가 없으니까)
+$('word').addEventListener('input',()=>{if(/\s/.test($('word').value)){$('word').value='';$('word').classList.add('cleared');setTimeout(()=>$('word').classList.remove('cleared'),250)}});
 let composing=false;$('word').addEventListener('compositionstart',()=>composing=true);$('word').addEventListener('compositionend',()=>composing=false);
 $('say').addEventListener('submit',e=>{
   e.preventDefault();

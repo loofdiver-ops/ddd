@@ -28,7 +28,7 @@ button.pri{background:var(--grid);border-color:var(--grid);color:#fff}
 button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 [hidden]{display:none!important}
-.wrap{max-width:1160px;margin:0 auto;padding:16px max(4vw,14px) 40px}
+.wrap{max-width:1480px;margin:0 auto;padding:16px max(4vw,14px) 40px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -52,7 +52,8 @@ header h1 b{color:var(--grid);font-weight:400}
 </header>
 
 <style>
-.board{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px}
+.board{display:grid;grid-template-columns:minmax(0,1fr) 300px 300px;gap:18px;align-items:start}
+@media(max-width:1279px){.board{grid-template-columns:minmax(0,1fr) 300px}.chatcol{grid-column:1/-1}}
 @media(max-width:860px){.board{grid-template-columns:minmax(0,1fr)}}
 .stage{background:var(--paper);border:1.5px solid var(--line);border-radius:18px;padding:clamp(16px,3vw,28px);position:relative;overflow:hidden}
 .stage::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;background:repeating-linear-gradient(0deg,transparent 0 47px,var(--gridsoft) 47px 48px)}
@@ -74,6 +75,7 @@ header h1 b{color:var(--grid);font-weight:400}
 .bar span:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 form.say{display:flex;gap:10px}
 form.say input{flex:1;font-size:22px;min-height:56px;padding:0 16px;border-radius:12px;border:2px solid var(--line);background:var(--bg)}
+form.say input.cleared{background:color-mix(in srgb,var(--grid) 12%,var(--bg))}
 form.say.mine input{border-color:var(--blue);box-shadow:0 0 0 4px color-mix(in srgb,var(--blue) 20%,transparent)}
 form.say button{min-height:56px;font-size:18px}
 .shake{animation:sh .35s}
@@ -85,6 +87,16 @@ form.say button{min-height:56px;font-size:18px}
 .chain{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
 .chain span{padding:3px 10px;border-radius:999px;border:1.5px solid var(--line);font-size:15px;background:var(--paper)}
 .chain span.me{border-color:var(--blue)}
+.mission{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:6px auto 0;max-width:560px;padding:10px 14px;border-radius:14px;border:2px dashed var(--grid);background:color-mix(in srgb,var(--grid) 7%,var(--paper))}
+.mission.heal{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 8%,var(--paper))}
+.mission .mt{font-size:13px;padding:2px 8px;border-radius:999px;background:var(--grid);color:#fff}
+.mission.heal .mt{background:var(--ok)}
+.mission .ml{font-family:"Do Hyeon";font-size:30px;line-height:1;letter-spacing:2px}
+.mission .md{font-size:14px;color:var(--mute)}
+.mission .mx{font-family:"Do Hyeon";font-size:18px;margin-left:auto;color:var(--grid)}
+.mission.heal .mx{color:var(--ok)}
+.msg .hit{display:block;font-size:15px;margin-top:4px}
+.msg .hit em{font-style:normal;font-family:"Do Hyeon";font-size:18px;color:var(--grid)}
 .items{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .items button{min-height:40px;font-size:15px}
 .items b{font-family:"Do Hyeon";font-weight:400;margin-left:4px}
@@ -96,13 +108,14 @@ form.say button{min-height:56px;font-size:18px}
   <div class="top"><div class="rd" id="rd">대기실</div><div class="who" id="whoTurn"></div></div>
   <div class="tiles" id="tiles"><div class="tile">끝</div></div>
   <div class="hint" id="hint">같은 방 코드를 넣은 사람끼리 최대 5명이 함께해요.</div>
+  <div class="mission" id="mission" hidden><span class="mt" id="misTag">미션</span><span class="ml" id="misL"></span><span class="md" id="misD"></span><span class="mx" id="misX"></span></div>
   <div class="bars">
     <div class="bar turn" id="bTurn"><span>내 시간</span><div class="tr"><div class="fl"></div></div><span>–</span></div>
     <div class="bar" id="bRound"><span>라운드</span><div class="tr"><div class="fl"></div></div><span>–</span></div>
   </div>
   <form class="say" id="say" autocomplete="off"><input id="word" maxlength="20" placeholder="게임이 시작되면 여기에 낱말을 쳐요" disabled aria-label="낱말 입력"><button class="pri" id="send" disabled>내기</button></form>
-  <div class="items" id="items" hidden><button type="button" id="useHint">힌트 쪽지 <b id="nHint">0</b></button><button type="button" id="useTime">시간 +5초 <b id="nTime">0</b></button><span class="spec" id="hintOut"></span></div>
-  <div class="msg" id="msg">우리말샘에 실린 명사만 받아요. 앞 낱말의 끝 글자로 시작해야 하고, 두음 법칙(력→역, 라→나)도 인정해요.</div>
+  <div class="items" id="items" hidden><button type="button" id="useHint">힌트 쪽지 <b id="nHint">0</b></button><button type="button" id="useTime">시간 +5초 <b id="nTime">0</b></button><button type="button" id="usePot">에너지 물약 <b id="nPot">0</b></button><span class="spec" id="hintOut"></span></div>
+  <div class="msg" id="msg">우리말샘에 실린 명사만 받아요. 앞 낱말의 끝 글자로 시작해야 하고, 두음 법칙(력→역, 라→나)도 인정해요. 틀렸으면 스페이스 바를 눌러 한 번에 지워요.</div>
   <div class="chain" id="chain"></div>
 </section>
 
@@ -118,6 +131,11 @@ form.say button{min-height:56px;font-size:18px}
 .p .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .p .nm small{color:var(--mute);margin-left:4px}
 .p .sc{font-family:"Do Hyeon";font-size:22px;font-variant-numeric:tabular-nums}
+.p .en{grid-column:2/4;height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:-2px}
+.p .en i{display:block;height:100%;width:100%;border-radius:4px;background:var(--ok);transition:width .4s}
+.p .en i.mid{background:#d9a21b}.p .en i.low{background:#d32f2f}
+.p.hurt{animation:hurt .5s}
+@keyframes hurt{30%{background:color-mix(in srgb,#d32f2f 22%,transparent)}}
 .spec{font-size:14px;color:var(--mute);margin-top:6px}
 label.f{display:grid;gap:4px;font-size:14px;color:var(--mute);margin-bottom:10px}
 label.f input,label.f select{min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);padding:0 12px;font-size:16px;color:var(--ink)}
@@ -171,6 +189,21 @@ details.guest summary{cursor:pointer;min-height:44px;display:flex;align-items:ce
   <div class="card"><h2>참가자 <small class="spec" id="cnt"></small></h2><div class="pl" id="pl"></div><div class="spec" id="specs"></div></div>
   <div class="card"><h2>이어 온 낱말</h2><div class="log" id="log"><div class="spec">낱말과 우리말샘 뜻풀이가 여기에 쌓여요.</div></div></div>
 </aside>
+<style>
+.chatcol{display:grid}
+.chat{display:flex;flex-direction:column;height:min(640px,calc(100vh - 140px));min-height:360px}
+.chat h2{font-size:22px;margin-bottom:8px}
+.clog{flex:1;overflow:auto;display:flex;flex-direction:column;gap:6px;padding-right:4px;font-size:15px}
+.clog .c{line-height:1.45;overflow-wrap:anywhere}
+.clog .c b{font-weight:700;margin-right:6px}
+.clog .c.sys{color:var(--mute);font-size:13px;text-align:center}
+.clog .c.own{color:#b54708}
+.clog .c.mine b{color:var(--blue)}
+form.csay{display:flex;gap:8px;margin-top:10px}
+form.csay input{flex:1;min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);padding:0 12px;font-size:16px}
+</style>
+<aside class="chatcol"><div class="card chat"><h2>채팅</h2><div class="clog" id="clog"><div class="c sys">방에 들어가면 친구들과 이야기할 수 있어요.</div></div>
+<form class="csay" id="csay" autocomplete="off"><input id="ctext" maxlength="100" placeholder="고운 말로 이야기해요" disabled aria-label="채팅 입력"><button id="csend" disabled>보내기</button></form></div></aside>
 </div>
 
 <style>
